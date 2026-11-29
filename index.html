@@ -29,6 +29,7 @@
   <link rel="stylesheet" href="/assets/css/theme.css?v=__APP_COMMIT__">
   <link rel="stylesheet" href="/assets/css/ui-polish.css?v=__APP_COMMIT__">
   <link rel="stylesheet" href="/assets/css/fibaro.css?v=__APP_COMMIT__">
+  <link rel="stylesheet" href="/assets/css/backup.css?v=__APP_COMMIT__">
 </head>
 <body><div class="app">
   <header class="topbar"><div class="brand"><div class="brandmark"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M35 8C31 19 19 28 19 40a13 13 0 0 0 26 0c0-8-5-15-10-21 1 8-3 11-7 14 1-9 8-15 7-25Z" fill="currentColor"/><path d="M24 47c5 3 12 3 17-1" fill="none" stroke="#153b3c" stroke-linecap="round" stroke-width="4"/></svg></div><div>Centrum sterowania ogrzewaniem<small>THERMOFLOW · PANEL INSTALACJI <span class="build-version-inline" id="buildVersion" title="Wersja obrazu dashboardu">WERSJA —</span></small></div></div><div class="topright"><span class="clock" id="clock">--:--</span><span class="badge warn" id="modeBadge">● OCZEKIWANIE NA API</span><button class="button" id="pauseBtn">Ⅱ &nbsp; Wstrzymaj</button></div></header>
@@ -58,6 +59,15 @@
         <section class="overview-section" aria-labelledby="overviewPumpsTitle"><h3 id="overviewPumpsTitle">Instalacja — stany i odczyty</h3><div id="overviewPumps" class="overview-rows"><div class="overview-muted">Oczekiwanie na dane…</div></div></section>
         <section class="overview-section" aria-labelledby="overviewFuelTitle"><h3 id="overviewFuelTitle">Paliwo i modele predykcyjne</h3><div id="overviewFuelModels" class="overview-models"><div class="overview-muted">Oczekiwanie na podsumowanie paliwa…</div></div></section>
       </div>
+      <section class="overview-section backup-status-section" aria-labelledby="backupStatusTitle">
+        <div class="backup-status-heading"><div><h3 id="backupStatusTitle">Baza danych i kopie zapasowe</h3><p>Rozmiar SQLite · backup lokalny · Cloudflare R2</p></div><button type="button" class="button" id="backupRefresh">Odśwież</button></div>
+        <div class="backup-status-grid" id="backupStatus" aria-live="polite">
+          <div class="backup-status-item"><span>Baza SQLite</span><strong id="backupDbSize">Oczekiwanie…</strong><small id="backupDbMeta">Plik główny + WAL</small></div>
+          <div class="backup-status-item"><span>Ostatnia kopia lokalna</span><strong id="backupLocalAt">Oczekiwanie…</strong><small id="backupLocalMeta">Retencja 48 h</small></div>
+          <div class="backup-status-item"><span>Ostatni backup R2</span><strong id="backupR2At">Oczekiwanie…</strong><small id="backupR2Meta">Weryfikacja odtworzenia</small></div>
+        </div>
+        <p class="backup-status-note" id="backupStatusNote">Status kopii R2 jest potwierdzany dopiero po odtworzeniu i kontroli integralności SQLite.</p>
+      </section>
       <div class="telemetry-footer">Brak odczytu oznacza brak danych, a nie stan wyłączony. Ochrona powrotu: punkt odniesienia 55 °C ±1 °C. STB pozostaje bez odczytu. Panel nie steruje kotłem.</div>
     </section>
     <section class="card" data-view="installation" aria-label="Schemat instalacji">
@@ -242,6 +252,7 @@
   <section class="card" data-view="history" aria-labelledby="statsTitle"><div class="cardhead stats-card-head"><div><h2 id="statsTitle">Statystyki instalacji</h2><div class="subhead" id="statsDescription">Historia z dwóch kanałów ThingSpeak · CSV obejmuje serie i stany pomp</div></div><div class="stats-controls" role="group" aria-label="Zakres wykresu"><button class="stats-period active" data-period="day" aria-pressed="true">Dzień</button><button class="stats-period" data-period="week" aria-pressed="false">Tydzień</button><button class="stats-period" data-period="month" aria-pressed="false">Miesiąc</button><button class="stats-period" data-period="year" aria-pressed="false">Rok</button><div class="stats-date-nav"><button class="button stats-step" id="statsPrev" type="button" aria-label="Poprzedni dzień" title="Poprzedni dzień">‹</button><input class="stats-date" type="date" id="statsDate" aria-label="Wybierz dzień lub tydzień"><input class="stats-date" type="month" id="statsMonth" aria-label="Wybierz miesiąc" hidden><input class="stats-date" type="number" id="statsYear" min="2000" max="2100" aria-label="Wybierz rok" hidden><button class="button stats-step" id="statsNext" type="button" aria-label="Następny dzień" title="Następny dzień">›</button></div><button class="button stats-csv" id="statsCsv" disabled>Pobierz CSV</button></div></div><div class="stats-content"><div class="stats-legend-toolbar"><div class="stats-legend" id="statsLegend"></div><button class="button stats-series-toggle" id="statsSeriesToggle" type="button" disabled>Odznacz wszystkie</button></div><div class="stats-chart-wrap"><canvas class="stats-chart" id="statsChart" aria-label="Wykres historycznych odczytów sterownika"></canvas><div class="stats-tooltip" id="statsTooltip" role="status" aria-live="polite"></div><div class="stats-message" id="statsMessage">Ładowanie historii z ThingSpeak…</div></div><div class="stats-meta" id="statsMeta">Historia jest pobierana z dwóch kanałów ThingSpeak.</div></div></section>
   <div class="bottomnote" id="bottomNote">ThermoFlow · Schemat pokazuje wartości udostępniane przez sterownik; brakujące czujniki są oznaczone</div>
 </div><script src="/assets/js/api.js?v=__APP_COMMIT__" defer></script>
+  <script src="/assets/js/backup-panel.js?v=__APP_COMMIT__" defer></script>
   <script src="/assets/js/schematic.js?v=__APP_COMMIT__" defer></script>
   <script src="/assets/js/live.js?v=__APP_COMMIT__" defer></script>
   <script src="/assets/js/statistics.js?v=__APP_COMMIT__" defer></script>
