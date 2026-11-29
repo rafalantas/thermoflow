@@ -234,11 +234,17 @@ def next_offsite(after: datetime) -> datetime:
 
 
 def run_guarded(label: str, operation) -> bool:
+    kind = "r2" if "R2" in label or "offsite" in label.lower() else "local"
     try:
         operation()
+        update_status(**{f"last_{kind}_error": None})
         return True
     except Exception as exc:
         log.exception("%s failed", label)
+        update_status(**{
+            f"last_{kind}_error": f"{label}: {type(exc).__name__}: {str(exc)[:240]}",
+            f"last_{kind}_error_at": now().isoformat(),
+        })
         alert(f"{label} failed: {type(exc).__name__}: {exc}")
         return False
 
