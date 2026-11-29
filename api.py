@@ -9,6 +9,7 @@ import hmac
 import re
 from bisect import bisect_right
 import os
+from pathlib import Path
 import threading
 import time
 import unicodedata
@@ -1506,6 +1507,46 @@ def _api_error_status(error: Exception) -> int:
     return 500
 
 
+
+def build_storage_status(database_path=None, status_path=None, backup_dir=None):
+    """Read-only database size and verified backup metadata for the dashboard."""
+    db = Path(database_path or os.getenv("THERMOFLOW_DB_PATH", "/var/lib/thermoflow/thermoflow.sqlite3"))
+    status_file = Path(status_path) if status_path else db.parent / ".thermoflow-backup-status.json"
+    local_dir = Path(backup_dir) if backup_dir else db.parent / "backups" / "automatic"
+    def file_size(path):
+        try:
+            return path.stat().st_size
+        except OSError:
+            return 0
+    database_bytes = file_size(db)
+    wal_bytes = file_size(Path(str(db) + "-wal"))
+    shm_bytes = file_size(Path(str(db) + "-shm"))
+    latest_local = None
+    try:
+        snapshots = list(local_dir.glob("thermoflow-hourly-*.sqlite3"))
+        if snapshots:
+            latest = max(snapshots, key=lambda item: item.stat().st_mtime)
+            latest_local = {"file": latest.name, "bytes": latest.stat().st_size, "modified_at": datetime.fromtimestamp(latest.stat().st_mtime).astimezone().isoformat()}
+    except OSError:
+        pass
+    backup = {}
+    try:
+        if status_file.is_file():
+            loaded = json.loads(status_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                allowed = ("last_local_backup_at", "last_local_backup_file", "last_local_backup_bytes", "last_local_error", "last_local_error_at", "last_r2_verified_at", "last_r2_snapshot", "last_r2_snapshot_bytes", "last_r2_error", "last_r2_error_at", "updated_at")
+                backup = {key: loaded[key] for key in allowed if key in loaded}
+    except (OSError, ValueError):
+        backup = {}
+    local = {key: backup[key] for key in ('last_local_backup_at', 'last_local_backup_file', 'last_local_backup_bytes', 'last_local_error', 'last_local_error_at') if key in backup}
+    return {
+        "schema": "thermoflow-storage-status/1",
+        "database": {"bytes": database_bytes, "wal_bytes": wal_bytes, "shm_bytes": shm_bytes, "total_bytes": database_bytes + wal_bytes + shm_bytes},
+        "local_backup": {"latest": latest_local, "retention_hours": 48, **local},
+        "r2_backup": {"last_verified_at": backup.get("last_r2_verified_at"), "snapshot": backup.get("last_r2_snapshot"), "snapshot_bytes": backup.get("last_r2_snapshot_bytes"), "last_error": backup.get("last_r2_error"), "last_error_at": backup.get("last_r2_error_at"), "retention_days": 90, "verification": "restore_and_integrity_check"},
+        "status_updated_at": backup.get("updated_at"),
+    }
+
 class Handler(BaseHTTPRequestHandler):
     def _send_json(self, status: int, payload: dict) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -1778,6 +1819,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         parsed = urlsplit(self.path)
         path = parsed.path
+        if path == "/api/system/storage":
+            try:
+                self._send_json(200, build_storage_status())
+            except Exception:
+                self._send_json(500, {"schema": "thermoflow-storage-status/1", "error": "storage_status_unavailable"})
+            return
         if path == "/api/thermoflow/data-readiness":
             query = parse_qs(parsed.query)
             try:
