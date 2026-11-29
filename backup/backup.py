@@ -26,6 +26,7 @@ OFFSITE_MINUTE = int(os.getenv("OFFSITE_MINUTE", "30"))
 RESTIC_REPOSITORY = os.environ.get("RESTIC_REPOSITORY", "")
 RESTIC_TIMEOUT_SECONDS = int(os.getenv("RESTIC_TIMEOUT_SECONDS", "3600"))
 ALERT_WEBHOOK_URL = os.getenv("ALERT_WEBHOOK_URL", "")
+STATUS_FILE = SOURCE_DB.parent / ".thermoflow-backup-status.json"
 TZ = ZoneInfo(TIMEZONE)
 
 logging.basicConfig(
@@ -54,6 +55,25 @@ def validate_config() -> None:
 
 def now() -> datetime:
     return datetime.now(TZ)
+
+
+def update_status(**updates) -> None:
+    """Atomically publish non-secret backup metadata for the read-only dashboard API."""
+    try:
+        status = {}
+        if STATUS_FILE.is_file():
+            try:
+                status = json.loads(STATUS_FILE.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                status = {}
+        status.update(updates)
+        status["updated_at"] = now().isoformat()
+        temporary = STATUS_FILE.with_name(STATUS_FILE.name + ".tmp")
+        temporary.write_text(json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, STATUS_FILE)
+    except Exception:
+        log.exception("Could not publish backup status for dashboard")
 
 
 def alert(message: str) -> None:
@@ -104,6 +124,7 @@ def make_snapshot() -> Path:
         os.chmod(temporary, 0o600)
         os.replace(temporary, target)
         log.info("Verified SQLite snapshot: %s (%d bytes)", target.name, target.stat().st_size)
+        update_status(last_local_backup_at=now().isoformat(), last_local_backup_file=target.name, last_local_backup_bytes=target.stat().st_size, last_local_error=None)
         return target
     finally:
         if destination is not None:
@@ -178,6 +199,7 @@ def upload_offsite(snapshot: Path) -> None:
         "forget", "--tag", "thermoflow-sqlite",
         "--keep-daily", str(OFFSITE_RETENTION_DAYS), "--prune",
     )
+    update_status(last_r2_verified_at=now().isoformat(), last_r2_snapshot=snapshot.name, last_r2_snapshot_bytes=snapshot.stat().st_size, last_r2_error=None)
     log.info("Offsite backup and restore verification completed: %s", snapshot.name)
 
 
