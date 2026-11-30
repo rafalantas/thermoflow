@@ -99,7 +99,7 @@
           const index=next++, [from,to]=windows[index];
           const params=new URLSearchParams({start:new Date(from).toISOString(),end:new Date(to).toISOString(),format:'full'});
           if(minimum!=null&&Number.isFinite(Number(minimum)))params.set('minimum_opening',String(minimum));
-          const response=await ThermoFlowApi.get('/api/history?'+params.toString());
+          const response=await ThermoFlowApi.get('/api/diagnostics/history?'+params.toString());
           responses[index]=await response.json();
           completed++;
           setLoadStatus('Pobrano '+completed+' z '+total+' części dobowych…',completed,total);
