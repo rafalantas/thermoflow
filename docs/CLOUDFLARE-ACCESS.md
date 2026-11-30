@@ -1,7 +1,7 @@
 # Cloudflare Access — protected ThermoFLOW panels
 
 This setup protects selected data endpoints on
-`https://defro.rafalonthe.net`. The dashboard shell and public panels remain
+`https://thermoflow.rafalonthe.net`. The dashboard shell and public panels remain
 available without signing in. The protected panels cannot retrieve their data
 unless the request passes Cloudflare Access.
 
@@ -31,13 +31,13 @@ Allow policy to every application:
 
 | Application name | Hostname | Path |
 | --- | --- | --- |
-| ThermoFLOW — Fibaro API | `defro.rafalonthe.net` | `/api/fibaro/*` |
-| ThermoFLOW — Backup status API | `defro.rafalonthe.net` | `/api/system/storage` |
-| ThermoFLOW — Diagnostics API | `defro.rafalonthe.net` | `/api/diagnostics` |
-| ThermoFLOW — Diagnostics history API | `defro.rafalonthe.net` | `/api/diagnostics/history` |
-| ThermoFLOW — Intelligence API | `defro.rafalonthe.net` | `/api/thermoflow/v1/*` |
-| ThermoFLOW — Model monitoring API | `defro.rafalonthe.net` | `/api/thermoflow/models/monitoring` |
-| ThermoFLOW — Data readiness API | `defro.rafalonthe.net` | `/api/thermoflow/data-readiness` |
+| ThermoFLOW — Fibaro API | `thermoflow.rafalonthe.net` | `/api/fibaro/*` |
+| ThermoFLOW — Backup status API | `thermoflow.rafalonthe.net` | `/api/system/storage` |
+| ThermoFLOW — Diagnostics API | `thermoflow.rafalonthe.net` | `/api/diagnostics` |
+| ThermoFLOW — Diagnostics history API | `thermoflow.rafalonthe.net` | `/api/diagnostics/history` |
+| ThermoFLOW — Intelligence API | `thermoflow.rafalonthe.net` | `/api/thermoflow/v1/*` |
+| ThermoFLOW — Model monitoring API | `thermoflow.rafalonthe.net` | `/api/thermoflow/models/monitoring` |
+| ThermoFLOW — Data readiness API | `thermoflow.rafalonthe.net` | `/api/thermoflow/data-readiness` |
 
 For each application:
 1. Add the public hostname and the exact path above.
