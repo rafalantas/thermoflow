@@ -1895,7 +1895,7 @@ class Handler(BaseHTTPRequestHandler):
                 digital_twin=shadow.get("digital_twin"),
             ))
             return
-        if path not in ("/api/status", "/api/health", "/api/modules", "/api/diagnostics", "/api/statistics", "/api/history"):
+        if path not in ("/api/status", "/api/health", "/api/modules", "/api/diagnostics", "/api/statistics", "/api/history", "/api/diagnostics/history"):
             self.send_error(404)
             return
         response_status = 200
@@ -1920,7 +1920,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as error:
                 response_status = _api_error_status(error)
                 payload = {"configured": bool(_token()), "connected": False, "error": str(error)[:180]}
-        elif path == "/api/history":
+        elif path in ("/api/history", "/api/diagnostics/history"):
             query = parse_qs(parsed.query)
             try:
                 hours = int(query.get("hours", ["6"])[0])
