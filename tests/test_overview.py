@@ -44,7 +44,7 @@ MOTION = (ROOT / "assets/css/motion.css").read_text(encoding="utf-8")
 assert 'id="diagnosticsHistoryState"' in HTML
 assert 'id="diagnosticsSummary"' in HTML and 'id="diagnosticsEvents"' in HTML
 assert '/assets/js/diagnostics.js' in HTML
-assert "ThermoFlowApi.get('/api/history?'" in DIAGNOSTICS
+assert "ThermoFlowApi.get('/api/diagnostics/history?'" in DIAGNOSTICS
 assert 'data-diagnostics-range="24"' in HTML and 'data-diagnostics-range="168"' in HTML and 'data-diagnostics-range="720"' in HTML
 assert "selectedHours=24" in DIAGNOSTICS and "maxGapSeconds" in DIAGNOSTICS
 assert 'id="diagnosticsProgress"' in HTML and 'id="diagnosticsLoadStatus"' in HTML
