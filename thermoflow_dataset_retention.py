@@ -9,7 +9,8 @@ Scope is deliberately narrow and allow-listed. Only datasets that are derived
 from raw evidence and can be rebuilt at any time are eligible, and only when:
 
 * their status is ``candidate`` (anything promoted or otherwise labelled stays),
-* they are not the newest ``keep`` versions of their name, and
+* they are not the newest ``keep`` versions of their name (none at all when the
+  whole dataset family is superseded by a newer one, see ``SUPERSEDED_BY``), and
 * no model evaluation or model version refers to them.
 
 Raw evidence (``fibaro_events``, ``fibaro_snapshots``, ``telemetry_samples``,
@@ -36,6 +37,14 @@ ELIGIBLE_DATASETS = {
     "thermoflow_heating_aggregates": (
         "thermoflow_heating_hourly_v1", "thermoflow_heating_daily_v1",
     ),
+}
+
+
+# A dataset family replaced by a newer one. Its last version would otherwise stay
+# forever (``keep`` always spares the newest), so once the successor exists the whole
+# family is retired, with the same protections (candidate status, not referenced).
+SUPERSEDED_BY = {
+    "fibaro_heating_history_v2": "fibaro_heating_history_v3",
 }
 
 
@@ -74,10 +83,14 @@ def retire_superseded_candidates(database_path=None, *, keep=DEFAULT_KEEP, dry_r
                 "SELECT id,version,status FROM datasets WHERE name=? "
                 "ORDER BY created_at DESC, id DESC", (name,),
             ).fetchall()
-            kept = rows[:keep]
+            successor = SUPERSEDED_BY.get(name)
+            superseded = bool(successor) and db.execute(
+                "SELECT 1 FROM datasets WHERE name=? LIMIT 1", (successor,)
+            ).fetchone() is not None
+            kept = [] if superseded else rows[:keep]
             kept_versions = {row["version"] for row in kept}
             retired, protected = [], []
-            for row in rows[keep:]:
+            for row in rows[0 if superseded else keep:]:
                 if row["version"] in kept_versions:
                     continue
                 if row["status"] != "candidate" or _is_referenced(db, tables, row["version"]):
@@ -103,6 +116,7 @@ def retire_superseded_candidates(database_path=None, *, keep=DEFAULT_KEEP, dry_r
                 "retired": [row["version"] for row in retired],
                 "protected": protected,
                 "feature_windows": windows,
+                "superseded_by": successor if superseded else None,
             }
             retired_total += len(retired)
             windows_total += windows
