@@ -21,7 +21,7 @@ class WeatherProviderTests(unittest.TestCase):
             "temperature_2m_mean": [7.5, None],
         }})
         value = openmeteo_mean(
-            day=date(2026, 10, 3), latitude="52.74", longitude="23.58",
+            day=date(2026, 10, 3), latitude="52.2", longitude="21.0",
             timezone=self.tz, archive_url="archive", forecast_url="forecast",
             cache=cache, request_json=request, fuel_error=FuelError, now=self.now,
         )
@@ -31,7 +31,7 @@ class WeatherProviderTests(unittest.TestCase):
         self.assertEqual(request.call_args.args[1]["start_date"], "2026-10-01")
         self.assertEqual(request.call_args.args[1]["end_date"], "2026-10-31")
         self.assertEqual(openmeteo_mean(
-            day=date(2026, 10, 3), latitude="52.74", longitude="23.58",
+            day=date(2026, 10, 3), latitude="52.2", longitude="21.0",
             timezone=self.tz, archive_url="archive", forecast_url="forecast",
             cache=cache, request_json=Mock(side_effect=AssertionError("cache miss")),
             fuel_error=FuelError, now=self.now,
@@ -41,7 +41,7 @@ class WeatherProviderTests(unittest.TestCase):
         cache = {}
         request = Mock(side_effect=FuelError(502, "archive unavailable"))
         result = openmeteo_mean(
-            day=date(2026, 10, 3), latitude="52.74", longitude="23.58",
+            day=date(2026, 10, 3), latitude="52.2", longitude="21.0",
             timezone=self.tz, archive_url="archive", forecast_url="forecast",
             cache=cache, request_json=request, fuel_error=FuelError, now=self.now,
         )
@@ -54,7 +54,7 @@ class WeatherProviderTests(unittest.TestCase):
             "time": ["2026-11-20"], "temperature_2m_mean": [4.0],
         }})
         result = openmeteo_mean(
-            day=self.today, latitude="52.74", longitude="23.58",
+            day=self.today, latitude="52.2", longitude="21.0",
             timezone=self.tz, archive_url="archive", forecast_url="forecast",
             cache=cache, request_json=request, fuel_error=FuelError, now=self.now,
         )
@@ -71,7 +71,7 @@ class WeatherProviderTests(unittest.TestCase):
             "wind_speed_10m_max": [17.0, 20.0],
         }})
         args = dict(
-            day=self.today, latitude="52.74", longitude="23.58",
+            day=self.today, latitude="52.2", longitude="21.0",
             timezone=self.tz, archive_url="archive", forecast_url="forecast",
             variables="shortwave_radiation_sum,wind_speed_10m_max",
             cache=cache, fetched=fetched, cache_seconds=3600,
@@ -88,7 +88,7 @@ class WeatherProviderTests(unittest.TestCase):
     def test_weather_api_failure_returns_last_known_value(self):
         cache = {"2026-11-20": {"solar_mj": 5.0, "wind_max_kmh": 10.0}}
         args = dict(
-            day=self.today, latitude="52.74", longitude="23.58",
+            day=self.today, latitude="52.2", longitude="21.0",
             timezone=self.tz, archive_url="archive", forecast_url="forecast",
             variables="shortwave_radiation_sum,wind_speed_10m_max",
             cache=cache, fetched={}, cache_seconds=3600,

@@ -63,7 +63,11 @@ def planning_forecast(model: dict, daily_model, forecast: list, now: datetime,
                       open_meteo_offset, predict_daily, predict_kg_per_day,
                       lagged_temperature, location: str, latitude: float,
                       longitude: float, climate_years: int) -> dict:
-    """Build today/week/month/season pellet planning from forecast and climate normals."""
+    """Build today/week/month/season pellet planning from forecast and climate normals.
+
+    ``latitude`` and ``longitude`` are accepted for call compatibility but are never
+    echoed in the result: this payload is served publicly.
+    """
     if not model:
         return {"status": "unavailable", "message": "Za mało danych z dosypek do prognozy"}
     forecast_map = dict(forecast)
@@ -155,8 +159,8 @@ def planning_forecast(model: dict, daily_model, forecast: list, now: datetime,
         }
 
     return {
+        # The response is public: it carries only the display label, never coordinates.
         "status": "ready", "location": location,
-        "coordinates": {"latitude": float(latitude), "longitude": float(longitude)},
         "weather": "prognoza 7 dni + średnie miesięczne z 5 lat",
         "climate_years": climate_years, "generated_at": now.isoformat(),
         "today": total(today, today), "week": total(today, today + timedelta(days=6)),

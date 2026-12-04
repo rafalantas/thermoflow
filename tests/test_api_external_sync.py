@@ -31,6 +31,11 @@ class ExternalSyncTests(unittest.TestCase):
         self.env = mock.patch.dict(os.environ, {"THERMOFLOW_DB_PATH": str(self.path)})
         self.env.start()
         os.environ.pop("TECH_MODULE_ID", None)
+        # The repository ships no default home location: weather sync needs one.
+        for name, value in (("_OBS_LAT", "52.2"), ("_OBS_LON", "21.0")):
+            patcher = mock.patch.object(api, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def tearDown(self):
         self.env.stop()

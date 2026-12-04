@@ -138,7 +138,8 @@ Endpoint diagnostyczny pobiera dane bezpośrednio z eModul na żądanie. Oprócz
 | `THINGSPEAK_FUEL_WRITE_KEY` | Dla dosypek | Klucz Write API kanału „Pelet”. Sekret Portainera. |
 | `THINGSPEAK_FUEL_READ_KEY` | Nie | Klucz Read API kanału „Pelet”, jeśli kanał jest prywatny. |
 | `FUEL_API_TOKEN` | Dla dosypek | Token wymagany w nagłówku `X-Api-Token` przy dodawaniu i anulowaniu dosypek, np. wynik `openssl rand -hex 24`. |
-| `FUEL_LAT`, `FUEL_LON` | Zalecane | Współrzędne domu. Stopniodni dla dni sprzed kanału temperatur są liczone z archiwum Open-Meteo. |
+| `FUEL_LAT`, `FUEL_LON` | Dla pogody | Współrzędne domu (Open-Meteo: stopniodni, prognoza planowania, pogoda obserwowana). **Brak wartości domyślnych**: repozytorium jest publiczne. Bez nich funkcje pogodowe są wyłączone, a planowanie pokazuje komunikat o braku współrzędnych. Współrzędne nigdy nie są zwracane przez API. |
+| `FUEL_LOCATION_NAME` | Nie | Etykieta w panelu planowania (publiczna). Domyślnie „Lokalizacja domu”; ustaw nazwę tylko, jeśli chcesz ją pokazywać. |
 | `FUEL_COUNTER_EPOCH` | Nie | Chwila zmiany wydajności podajnika (ISO 8601, bez strefy to czas lokalny). Domyślnie `2026-11-13T18:27:00+01:00`. Współczynnik kg na 1 % licznika jest kalibrowany osobno dla okresów przed i po niej. |
 | `PELLET_HOPPER_KG` | Nie | Pojemność zasobnika w kg do karty w dashboardzie. Domyślnie 228 kg (Gamma 40 wg instrukcji, gęstość nasypowa 0,6 kg/dm³). |
 | `HDD_BASE` | Nie | Temperatura bazowa stopniodni, dopóki nie ma 4 okresów do dopasowania modelu domu; domyślnie 14 °C. |

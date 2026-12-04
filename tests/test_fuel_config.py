@@ -9,8 +9,9 @@ import fuel_config as config
 class FuelConfigTests(unittest.TestCase):
     def test_legacy_defaults_are_preserved(self):
         self.assertEqual(str(config.TZ), "Europe/Warsaw")
-        self.assertEqual(config.FUEL_LAT, "52.74")
-        self.assertEqual(config.FUEL_LON, "23.58")
+        # No home location default (the repository is public): see
+        # test_public_payload_privacy, which reads it in a clean interpreter because
+        # other test modules set FUEL_LAT in the environment at import time.
         self.assertEqual(config.HDD_BASE, 14.0)
         self.assertEqual(config.PELLET_KWH_PER_KG, 4.8)
         self.assertEqual(config.BOILER_EFF, 0.88)

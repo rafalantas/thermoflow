@@ -7,6 +7,17 @@ import fuel
 
 class FuelPlanningTests(unittest.TestCase):
     def setUp(self):
+        # Planning needs a configured location; the repository ships no default.
+        # Open-Meteo is never contacted: without this patch the season detection
+        # sometimes got live temperature history (method "temperature_history_and_climate")
+        # and sometimes not, so the result depended on the network.
+        for name, value in (("FUEL_LAT", "52.2"), ("FUEL_LON", "21.0")):
+            patcher = patch.object(fuel, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        offline = patch.object(fuel, "_openmeteo_mean", return_value=None)
+        offline.start()
+        self.addCleanup(offline.stop)
         self.now = datetime(2026, 11, 19, 12, 0, tzinfo=fuel.TZ)
         self.model = {"base_kg_per_day": 2.0, "kg_per_hdd": 0.5, "balance_temp": 15.0}
         self.climate = {
@@ -21,7 +32,8 @@ class FuelPlanningTests(unittest.TestCase):
              patch.object(fuel, "_om_offset", return_value={"offset": 0.0}):
             result = fuel._planning_forecast(self.model, None, self.forecast, self.now, {})
         self.assertEqual(result["status"], "ready")
-        self.assertEqual(result["location"], "Hajnówka, Podlaskie")
+        self.assertEqual(result["location"], "Lokalizacja domu")
+        self.assertNotIn("coordinates", result)           # the payload is public
         self.assertEqual(result["today"]["days"], 1)
         self.assertEqual(result["week"]["days"], 7)
         self.assertEqual(result["month"]["days"], 30)
@@ -48,7 +60,10 @@ class FuelPlanningTests(unittest.TestCase):
             history[start + __import__("datetime").timedelta(days=offset)] = 16.0
         for offset in range(7, 14):
             history[start + __import__("datetime").timedelta(days=offset)] = 14.0
+        # The later autumn days come from Open-Meteo in production; here they are a
+        # deterministic cold stretch, so the two continuous cold weeks start on 10-08.
         with patch.object(fuel, "_climate_monthly", return_value=self.climate), \
+             patch.object(fuel, "_openmeteo_mean", return_value=5.0), \
              patch.object(fuel, "_weather", return_value={"solar_mj": 5.0, "wind_max_kmh": 15.0}), \
              patch.object(fuel, "_om_offset", return_value={"offset": 0.0}):
             result = fuel._planning_forecast(self.model, None, self.forecast, self.now, history)
