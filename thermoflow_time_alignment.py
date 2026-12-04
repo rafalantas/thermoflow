@@ -9,6 +9,8 @@ import json
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from thermoflow_analytics_store import FEATURE_SCHEMA
+
 SCHEMA = "thermoflow-time-alignment/2"
 
 def _zone(name):
@@ -115,7 +117,7 @@ def align_observations(fibaro_features, telemetry_samples, *,
             except ValueError:
                 rejected_features += 1
                 continue
-        if not isinstance(values, dict) or values.get("schema") != "thermoflow-fibaro-heating-feature/2":
+        if not isinstance(values, dict) or values.get("schema") != FEATURE_SCHEMA:
             rejected_features += 1
             continue
         try:

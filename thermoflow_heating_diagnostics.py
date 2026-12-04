@@ -130,7 +130,7 @@ def persist_heating_aggregates(database_path, aggregates, *, recorded_at=None):
     version = "v1-" + digest[:16]
     manifest = {
         "schema": "thermoflow-heating-aggregate-dataset/1",
-        "source": "fibaro_curated_v2+emodul_and_thingspeak_telemetry_samples",
+        "source": "fibaro_curated_v3+emodul_and_thingspeak_telemetry_samples",
         "content_sha256": digest,
         "timezone": aggregates["timezone"],
         "hourly_windows": len(hourly), "daily_windows": len(daily),

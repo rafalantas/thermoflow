@@ -11,9 +11,11 @@ from pathlib import Path
 
 from thermoflow_store import DEFAULT_DB_PATH, SQLiteStore
 
-DATASET_NAME = "fibaro_heating_history_v2"
-FEATURE_SET = "fibaro_heating_event_v2"
-FEATURE_SCHEMA = "thermoflow-fibaro-heating-feature/2"
+# Must match the identifiers written by thermoflow_fibaro_curate. They were left at
+# v2 when curation moved to v3, which froze every aggregate built from them.
+DATASET_NAME = "fibaro_heating_history_v3"
+FEATURE_SET = "fibaro_heating_event_v3"
+FEATURE_SCHEMA = "thermoflow-fibaro-heating-feature/3"
 MAX_WINDOW_SECONDS = 90 * 86400
 
 
@@ -109,7 +111,7 @@ def read_analytics_inventory(database_path=None) -> dict:
 
 def read_curated_fibaro_features(database_path=None, *, start: int, end: int,
                                   limit: int = 50000) -> dict:
-    """Read only validated v2 candidate windows; never fall back to raw events."""
+    """Read only validated v3 candidate windows; never fall back to raw events."""
     _window(start, end)
     if type(limit) is not int or not 1 <= limit <= 100000:
         raise ValueError("limit must be between 1 and 100000")
