@@ -45,7 +45,7 @@ A projection is emitted only when:
 
 The model fits a simple linear trend over the observed contiguous window and projects the current measured trend to 5, 15 and 30 minutes. It reports sample coverage, trend slope, fit residual, current measured values and a heuristic range. Out-of-range projections are omitted. It does not infer missing sensor values or extrapolate across gaps.
 
-The dashboard shows current values and trend projections in the Diagnostics → Production Acceptance card. When evidence is stale or insufficient it shows collecting/unavailable, not a synthetic forecast.
+The dashboard shows current values and trend projections in the Diagnostics → "Inteligencja i diagnostyka" card (the separate Production Acceptance card was removed, see below). When evidence is stale or insufficient it shows collecting/unavailable, not a synthetic forecast.
 
 ## Safety boundary
 

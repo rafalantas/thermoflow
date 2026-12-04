@@ -1,5 +1,7 @@
 # ThermoFlow — odbiór produkcyjny i pozostałe bramki
 
+> **Karta „Odbiór produkcyjny” została usunięta z interfejsu.** Dziesięć z dwunastu bramek wymagało ręcznego potwierdzenia, którego w interfejsie nie dało się wykonać (panel zawsze pokazywał „Odbiór niekompletny”), teksty bramek były po angielsku, a Digital Twin z tej karty jest nadal w karcie „Inteligencja i diagnostyka”. Endpoint `GET /api/thermoflow/v1/acceptance` i raport nadal istnieją i są opisane poniżej; po prostu nic w panelu ich już nie wywołuje.
+
 Ten dokument rozdziela stan kodu od gotowości danych i odbioru na działającej instalacji. Zielone CI potwierdza testy automatyczne, nie jakość modelu na rzeczywistym kotle.
 
 ## Co jest już w kodzie
