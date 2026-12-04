@@ -50,7 +50,7 @@ def validate_fibaro_daily_rolling(
             TARGET_KEY: row["target"],
         })
     result = validate_rolling_origin(
-        samples, feature_keys=FEATURE_KEYS, target_key=TARGET_KEY,
+        samples, feature_keys=dataset.get("feature_keys") or FEATURE_KEYS, target_key=TARGET_KEY,
         minimum_training_samples=minimum_training_samples,
         folds=folds, holdout_per_fold=holdout_per_fold,
         minimum_span_days=minimum_span_days, minimum_months=minimum_months,

@@ -29,6 +29,36 @@ def _local_day_bounds(day, zone):
     return int(start.timestamp()), int(end.timestamp()) - 1
 
 
+MIN_SIGNAL_COVERAGE = 0.9
+SNAPSHOT_SIGNAL_FIELDS = ("heat_demand_started", "heat_demand_stopped",
+                          "window_opened", "window_closed")
+
+
+def _mask_uncovered_heat_signals(daily_rows, history, day_seconds):
+    """Blank heat/window counters for a day nobody was watching.
+
+    HC3 emits no heatRequired/windowOpened history events, so these counters come
+    from consecutive snapshots. A day without (almost) full snapshot coverage, or
+    without real tracked events, has *unknown* counters, not zero: a fake zero
+    would be a synthetic observation and would distort training. Unknown values
+    make the day ineligible for ML (missing_feature) instead.
+    """
+    audit = history.get("event_audit", {}) if isinstance(history, dict) else {}
+    real = sum((audit.get("tracked_property_valid_transitions") or {}).values())
+    derived = audit.get("snapshot_derived_transitions") or {}
+    observable = derived.get("observable_seconds") or 0
+    if real or observable >= MIN_SIGNAL_COVERAGE * day_seconds:
+        return daily_rows
+    masked = []
+    for row in daily_rows:
+        row = dict(row)
+        for field in SNAPSHOT_SIGNAL_FIELDS:
+            row[field] = None
+        row["heat_signal_coverage"] = "insufficient_snapshot_coverage"
+        masked.append(row)
+    return masked
+
+
 def run_fibaro_shadow_pipeline(collector, *, start, end, timezone_name="Europe/Warsaw",
                                minimum_events=50, minimum_observed_days=7, persist=False, recorded_at=None):
     """Build quality-gated daily features and chronological shadow evaluation.
@@ -104,7 +134,8 @@ def run_fibaro_shadow_pipeline(collector, *, start, end, timezone_name="Europe/W
             profile = build_fibaro_time_profile(
                 snapshot, history, timezone_name=timezone_name
             )
-            daily_features.extend(profile["daily"])
+            daily_features.extend(_mask_uncovered_heat_signals(
+                profile["daily"], history, day_end - day_start + 1))
             hourly_features.extend(profile["hourly"])
         current_day += timedelta(days=1)
 

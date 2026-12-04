@@ -20,6 +20,21 @@ def _number(value):
     return type(value) in (int, float) and isfinite(value)
 
 
+def active_feature_keys(samples, holdout_samples=HOLDOUT_SAMPLES):
+    """Split FEATURE_KEYS into informative and constant ones, judged on training rows only.
+
+    The newest ``holdout_samples`` rows are excluded so the holdout never
+    influences which features are used. If every feature is constant the full
+    set is returned unchanged and training reports the model as not identifiable.
+    """
+    training = samples[:-holdout_samples] if holdout_samples and len(samples) > holdout_samples else samples
+    active = tuple(key for key in FEATURE_KEYS
+                   if len({sample[key] for sample in training}) > 1)
+    if not active:
+        return FEATURE_KEYS, ()
+    return active, tuple(key for key in FEATURE_KEYS if key not in active)
+
+
 def prepare_fibaro_daily_dataset(daily_rows, quality_report, *, minimum_training_samples=MIN_TRAINING_SAMPLES, holdout_samples=HOLDOUT_SAMPLES):
     """Create next-day event-count samples from consecutive observed local days.
 
@@ -84,13 +99,17 @@ def prepare_fibaro_daily_dataset(daily_rows, quality_report, *, minimum_training
             TARGET_KEY: float(values[3]),
         })
 
+    active_keys, dropped_keys = active_feature_keys(samples, holdout_samples)
     dataset = prepare_chronological_dataset(
-        samples, feature_keys=FEATURE_KEYS, target_key=TARGET_KEY,
+        samples, feature_keys=active_keys, target_key=TARGET_KEY,
         minimum_training_samples=minimum_training_samples,
         holdout_samples=holdout_samples,
     )
     dataset["source"] = "fibaro_hc3_persisted_daily_event_aggregates"
     dataset["rejected_days_or_pairs"] = rejected
+    # Features that never varied in the training period carry no information and
+    # make the regression singular; they are reported, not silently hidden.
+    dataset["dropped_constant_features"] = list(dropped_keys)
     dataset["feature_semantics"] = {
         FEATURE_KEYS[0]: "heatRequired rising transitions observed on the preceding local day",
         FEATURE_KEYS[1]: "windowOpened rising transitions observed on the preceding local day",
