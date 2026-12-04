@@ -73,9 +73,11 @@ that already holds duplicates. `SQLiteStore.migrate()` also runs
 Two sources that explain fuel use and anomalies were never archived:
 
 - **`emodul_alarms`** (migration 004): the controller's alarm / warning /
-  notification history. An alarm has a lifecycle, so rows are upserted by
-  `(module_id, alarm_id)`; the clear time is filled in when the alarm clears and an
-  identical replay is a no-op. The first successful run back-fills 60 days, later
+  notification history. An alarm has a lifecycle, so rows are upserted; the clear
+  time is filled in when the alarm clears and an identical replay is a no-op. The
+  controller **reuses an alarm `id` for different events** (same id, different type,
+  text and start time), so an event is identified by
+  `(module_id, alarm_id, started_at)` (migration 006 corrected the key from 004). The first successful run back-fills 60 days, later
   runs re-read the last 3 days. The upstream call is a plain GET of
   `alarm_history`; alarms are never acknowledged.
 - **`weather_observations`** (migration 005): observed daily mean temperature,
