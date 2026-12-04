@@ -94,4 +94,22 @@
   if(window.ThermoFlowFuelSummary)renderFuel(window.ThermoFlowFuelSummary);
   if(!window.ThermoFlowStatus)$('overviewUpdated').textContent='Oczekiwanie na pierwszy odczyt sterownika…';
   if(!window.ThermoFlowFuelSummary)renderFuel(null);
+
+  // Data freshness: GET /api/health/data answers 503 when a source is stale, but still carries the report.
+  const SOURCE_LABELS={emodul:'eModul',thingspeak_temperatures_power:'ThingSpeak · temperatury',thingspeak_valve_pumps_fuel:'ThingSpeak · zawór i pompy',thingspeak_fire:'ThingSpeak · płomień',fibaro_snapshot:'Fibaro · migawki',fibaro_history:'Fibaro · zdarzenia',emodul_alarms:'alarmy eModul',weather_observations:'pogoda'};
+  function renderDataHealth(report){
+    const badge=$('overviewDataHealth');if(!badge)return;
+    if(!report||!Array.isArray(report.sources)){badge.textContent='STAN DANYCH NIEZNANY';badge.className='badge warn';badge.title='Nie udało się odczytać /api/health/data.';return;}
+    const label=name=>SOURCE_LABELS[name]||name,stale=report.sources.filter(s=>s.status==='stale'),known=report.sources.filter(s=>s.status!=='unknown').length;
+    if(report.status==='ok'&&known>0){badge.textContent='DANE NAPŁYWAJĄ';badge.className='badge good';}
+    else if(report.status==='ok'){badge.textContent='OCZEKIWANIE NA PIERWSZE DANE';badge.className='badge warn';}
+    else{badge.textContent=stale.length?'BRAK NOWYCH DANYCH: '+stale.map(s=>label(s.name)).join(', '):'BAZA DANYCH NIEDOSTĘPNA';badge.className='badge warn';}
+    badge.title=report.sources.map(s=>label(s.name)+': '+(s.age_seconds==null?'brak danych':Math.round(s.age_seconds/60)+' min temu (limit '+Math.round(s.max_age_seconds/60)+' min)')).join('\n');
+  }
+  async function loadDataHealth(){
+    if(document.hidden)return;
+    try{const response=await ThermoFlowApi.get('/api/health/data');renderDataHealth(await response.json());}
+    catch(_){renderDataHealth(null);}
+  }
+  loadDataHealth();setInterval(loadDataHealth,60000);
 })();
