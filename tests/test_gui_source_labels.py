@@ -13,10 +13,11 @@ FILES = {name: (ROOT / name).read_text(encoding="utf-8")
 
 
 class GuiSourceLabelTests(unittest.TestCase):
-    def test_audit_is_not_presented_as_a_thingspeak_audit(self):
-        self.assertNotIn("<h4>Jakość telemetrii ThingSpeak</h4>", FILES["index.html"])
-        self.assertIn("<h4>Jakość telemetrii (lokalna kopia ThingSpeak)</h4>", FILES["index.html"])
-        self.assertIn('id="fuelTelemetryAuditRun"', FILES["index.html"])      # stable id kept
+    def test_misleading_thingspeak_audit_panel_is_gone(self):
+        # The panel claimed to audit a "local copy" while querying ThingSpeak, and its button
+        # needed a token the browser never has. It was removed from the GUI.
+        for text in ("Jakość telemetrii", "fuelTelemetryAuditRun", "Uruchom audyt"):
+            self.assertNotIn(text, FILES["index.html"])
 
     def test_views_do_not_claim_to_fetch_from_thingspeak(self):
         stale = ["Dane z ThingSpeak</span>", "Ładowanie historii z ThingSpeak", "Pobieranie historii z ThingSpeak",
