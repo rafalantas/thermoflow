@@ -4,9 +4,10 @@ Alarms are valuable ground truth for anomaly detection, yet they were never
 stored. The caller injects a GET-only ``fetch(from_date, to_date)`` that returns
 the parsed ``alarm_history`` response, so this module performs no network
 access, reads no credentials and never writes to the controller (no
-acknowledgement). An alarm has a lifecycle (its clear time is filled in later),
-therefore rows are upserted by ``(module_id, alarm_id)``; a change of state is
-recorded, an identical replay is a no-op.
+acknowledgement). An alarm has a lifecycle (its clear time is filled in later).
+The controller reuses an alarm ``id`` for different events, so an event is
+identified by ``(module_id, alarm_id, started_at)`` and upserted on that key; a
+change of state is recorded, an identical replay is a no-op.
 
 The first successful run back-fills ``backfill_days``; later runs re-read a short
 window so alarms that were still active are updated when they clear. Persistence
@@ -105,10 +106,12 @@ def persist_alarms(store, module_id, rows, *, now):
     with store.connection() as db:
         db.execute("BEGIN IMMEDIATE")
         for row in rows:
+            # The controller reuses an alarm id for different events, so the event
+            # identity is (module, id, start time); the clear time is what changes.
             existing = db.execute(
-                "SELECT started_at,cleared_at,alarm_type,txt_id,value,unit,payload_json "
-                "FROM emodul_alarms WHERE module_id=? AND alarm_id=?",
-                (module_id, row["alarm_id"]),
+                "SELECT cleared_at,alarm_type,txt_id,value,unit,payload_json "
+                "FROM emodul_alarms WHERE module_id=? AND alarm_id=? AND started_at=?",
+                (module_id, row["alarm_id"], row["started_at"]),
             ).fetchone()
             if existing is None:
                 db.execute(
@@ -121,17 +124,17 @@ def persist_alarms(store, module_id, rows, *, now):
                 )
                 inserted += 1
                 continue
-            fields = ("started_at", "cleared_at", "alarm_type", "txt_id", "value", "unit",
-                      "payload_json")
+            fields = ("cleared_at", "alarm_type", "txt_id", "value", "unit", "payload_json")
             if all(existing[name] == row[name] for name in fields):
                 unchanged += 1
                 continue
             db.execute(
-                "UPDATE emodul_alarms SET started_at=?,cleared_at=?,alarm_type=?,txt_id=?,"
-                "value=?,unit=?,payload_json=?,updated_at=? WHERE module_id=? AND alarm_id=?",
-                (row["started_at"], row["cleared_at"], row["alarm_type"], row["txt_id"],
+                "UPDATE emodul_alarms SET cleared_at=?,alarm_type=?,txt_id=?,"
+                "value=?,unit=?,payload_json=?,updated_at=? "
+                "WHERE module_id=? AND alarm_id=? AND started_at=?",
+                (row["cleared_at"], row["alarm_type"], row["txt_id"],
                  row["value"], row["unit"], row["payload_json"], now,
-                 module_id, row["alarm_id"]),
+                 module_id, row["alarm_id"], row["started_at"]),
             )
             updated += 1
     return {"inserted": inserted, "updated": updated, "unchanged": unchanged}

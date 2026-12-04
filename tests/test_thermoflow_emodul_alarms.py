@@ -132,6 +132,34 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(sync_emodul_alarms(Fetch([]), "m", empty, now=NOW)["reason"], "schema_not_ready")
         self.assertEqual(sync_emodul_alarms(Fetch([]), "", self.path, now=NOW)["reason"], "invalid_module_id")
 
+    def test_reused_alarm_id_for_different_events_keeps_every_event(self):
+        # Real controller history: id 30505 is reused for four different events.
+        real = [
+            alarm(30505, start="2026-11-05 06:14:19+01", clear="2026-11-05 06:15:28"),
+            alarm(30506, start="2026-11-05 06:10:31+01", clear="2026-11-05 06:14:19"),
+            alarm(30505, start="2026-11-05 05:32:37+01", clear="2026-11-05 06:10:30",
+                  alarmType="notification", txtId=3700),
+            alarm(30505, start="2026-11-02 07:55:21+01", clear="2026-11-02 07:59:59", txtId=3753),
+            alarm(30505, start="2026-11-02 00:06:27+01", clear="2026-11-02 00:59:09", txtId=3753),
+        ]
+        result = sync_emodul_alarms(Fetch(real), "m", self.path, now=NOW)
+        self.assertEqual((result["received"], result["inserted"], result["updated"]), (5, 5, 0))
+        self.assertEqual(len(self.rows()), 5)
+        self.assertEqual(sorted({r["txt_id"] for r in self.rows() if r["alarm_id"] == 30505}),
+                         [451, 3700, 3753])
+        again = sync_emodul_alarms(Fetch(real), "m", self.path, now=NOW + 700)
+        self.assertEqual((again["inserted"], again["updated"], again["unchanged"]), (0, 0, 5))
+
+    def test_clearing_updates_only_the_event_with_that_start_time(self):
+        first = [alarm(30505, start="2026-11-05 06:14:19+01", clear=None),
+                 alarm(30505, start="2026-11-02 07:55:21+01", clear="2026-11-02 07:59:59")]
+        sync_emodul_alarms(Fetch(first), "m", self.path, now=NOW)
+        second = [alarm(30505, start="2026-11-05 06:14:19+01", clear="2026-11-05 06:15:28"),
+                  alarm(30505, start="2026-11-02 07:55:21+01", clear="2026-11-02 07:59:59")]
+        result = sync_emodul_alarms(Fetch(second), "m", self.path, now=NOW + 700)
+        self.assertEqual((result["inserted"], result["updated"], result["unchanged"]), (0, 1, 1))
+        self.assertEqual(len(self.rows()), 2)
+
     def test_never_acknowledges_or_writes_upstream(self):
         result = sync_emodul_alarms(Fetch([alarm()]), "m", self.path, now=NOW)
         self.assertTrue(result["read_only_upstream"])
