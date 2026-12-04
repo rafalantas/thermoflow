@@ -57,3 +57,13 @@ training/diagnostic horizon before selecting retention. Preserve raw samples
 needed to reproduce feature windows, model datasets and evaluations; use
 explicit archival/retention migrations rather than deleting source evidence
 implicitly.
+
+## Lookup indexes (migration 003)
+
+The ML artifact stores check whether a row exists before inserting it:
+`shadow_predictions` by `(model_name, model_version, entity_key)` and
+`model_evaluations` by `(model_name, model_version, dataset_version)`.
+Migration `003_lookup_indexes.sql` adds indexes for exactly these lookups.
+They are intentionally non-unique so the migration cannot fail on a database
+that already holds duplicates. `SQLiteStore.migrate()` also runs
+`PRAGMA optimize` so the planner statistics follow the new indexes.
