@@ -438,8 +438,20 @@ def build_curated_rows(db):
     return features, report
 
 
+def _recent_curation_backup(target_dir, max_age_seconds, now):
+    """Newest curation backup younger than ``max_age_seconds``, or None."""
+    directory = Path(target_dir)
+    if not directory.is_dir():
+        return None
+    files = sorted(path for path in directory.glob(f"{BACKUP_PREFIX}*.sqlite3") if path.is_file())
+    if not files:
+        return None
+    newest = files[-1]
+    return newest if 0 <= now - newest.stat().st_mtime <= max_age_seconds else None
+
+
 def curate_database(db_path=DEFAULT_DB_PATH, *, apply=False, backup_dir=None,
-                    keep_backups=DEFAULT_KEEP_BACKUPS):
+                    keep_backups=DEFAULT_KEEP_BACKUPS, min_backup_interval_seconds=0):
     store = SQLiteStore(db_path)
     with store.connection() as db:
         tables = {
@@ -481,9 +493,20 @@ def curate_database(db_path=DEFAULT_DB_PATH, *, apply=False, backup_dir=None,
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
     target_dir = Path(backup_dir or (Path(db_path).parent / "backups"))
     backup_path = target_dir / f"{BACKUP_PREFIX}{stamp}.sqlite3"
-    backup = store.backup_to(backup_path)
-    if not backup.get("ok"):
-        raise RuntimeError("Backup SQLite nie przeszedł weryfikacji; przerwano.")
+    # Curation only writes derived rows and never deletes raw evidence, so a
+    # recent verified backup is as good as a new one. Reusing it avoids copying
+    # the whole database on every scheduler cycle (the main source of SSD writes).
+    recent = (
+        _recent_curation_backup(target_dir, min_backup_interval_seconds, time.time())
+        if min_backup_interval_seconds else None
+    )
+    if recent is not None:
+        backup = {"ok": True, "path": str(recent),
+                  "integrity_check": ["reused_recent_verified_backup"], "reused": True}
+    else:
+        backup = store.backup_to(backup_path)
+        if not backup.get("ok"):
+            raise RuntimeError("Backup SQLite nie przeszedł weryfikacji; przerwano.")
 
     dataset_version = dataset_version_for(report["content_sha256"])
     manifest = {
@@ -624,6 +647,7 @@ def curate_database(db_path=DEFAULT_DB_PATH, *, apply=False, backup_dir=None,
     result.update({
         "status": "applied",
         "backup": backup["path"],
+        "backup_reused": bool(backup.get("reused")),
         "backups_kept": len(backups["kept"]),
         "backups_removed": len(backups["removed"]),
         "backup_integrity": backup["integrity_check"],

@@ -27,6 +27,9 @@ from thermoflow_store import DEFAULT_DB_PATH, SQLiteStore
 
 DEFAULT_INTERVAL_SECONDS = 6 * 60 * 60
 MIN_INTERVAL_SECONDS = 60 * 60
+# A curation run reuses a verified backup up to this old instead of copying the
+# whole database every cycle; raw evidence is never deleted by curation.
+CURATION_BACKUP_INTERVAL_SECONDS = 24 * 60 * 60
 MAX_INTERVAL_SECONDS = 24 * 60 * 60
 
 
@@ -116,7 +119,10 @@ def run_once(database_path: str = DEFAULT_DB_PATH, *, now: int | None = None) ->
     else:
         # The existing curation command makes a verified SQLite backup before
         # writing and rechecks the raw-event count inside its transaction.
-        curation = curate_database(str(path), apply=True)
+        curation = curate_database(
+            str(path), apply=True,
+            min_backup_interval_seconds=CURATION_BACKUP_INTERVAL_SECONDS,
+        )
 
     # Re-read the source bounds after curation; a concurrent collector insert
     # may have arrived after the dry-run. Its next cycle will curate it.
