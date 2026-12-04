@@ -8,6 +8,10 @@ from math import isfinite
 MAX_HISTORY_SECONDS = 7 * 24 * 60 * 60
 MAX_TRANSITIONS = 1000
 TRACKED_DEVICE_PROPERTIES = {"heatRequired", "windowOpened"}
+# Snapshot-derived transitions are trusted only across short gaps: a longer gap
+# could hide several toggles, so the change count would be unknowable.
+MAX_SNAPSHOT_TRANSITION_GAP_SECONDS = 30 * 60
+SNAPSHOT_TRANSITION_QUALITY = "observed_between_snapshots"
 TEMPERATURE_SPIKE_MIN_DELTA_C = 5.0
 TEMPERATURE_SPIKE_RECOVERY_SECONDS = 15 * 60
 TEMPERATURE_SPIKE_RECOVERY_TOLERANCE_C = 1.0
@@ -106,6 +110,91 @@ def _snapshot_heat_required(snapshot):
         else:
             counts["unknown"] += 1
     return {"available": True, "true": counts["true"], "false": counts["false"], "unknown": counts["unknown"]}
+
+
+def _head_boolean_states(snapshot):
+    """Map head id -> {property: bool} for the tracked boolean properties."""
+    heads = snapshot.get("heads") if isinstance(snapshot, dict) else None
+    states = {}
+    if not isinstance(heads, list):
+        return states
+    for head in heads:
+        if not isinstance(head, dict):
+            continue
+        head_id = _identifier(head.get("id"))
+        properties = head.get("properties")
+        if head_id is None or not isinstance(properties, dict):
+            continue
+        states[head_id] = {
+            name: properties[name] for name in TRACKED_DEVICE_PROPERTIES
+            if isinstance(properties.get(name), bool)
+        }
+    return states
+
+
+def _snapshot_state_transitions(history, start, end, event_transitions):
+    """Derive heatRequired/windowOpened changes seen between consecutive snapshots.
+
+    HC3 does not emit these property events in its history, but the state is
+    present in every persisted snapshot. A change between two snapshots is one
+    transition whose exact time is only bounded by the two capture times, so it
+    is stamped with the later capture and marked ``observed_between_snapshots``.
+    The zone comes from the EARLIER snapshot (never a future one). Pairs spanning
+    a long gap are rejected, and a change already present as a real HC3 event in
+    that interval is not counted twice.
+    """
+    derived = []
+    counters = Counter()
+    for (previous_at, previous), (current_at, current) in zip(history, history[1:]):
+        if not start <= current_at <= end:
+            continue
+        if current_at - previous_at <= MAX_SNAPSHOT_TRANSITION_GAP_SECONDS:
+            # Time during which consecutive snapshots prove the state was watched.
+            counters["observable_seconds"] += max(
+                0, min(current_at, end) - max(previous_at, start)
+            )
+        previous_states = _head_boolean_states(previous)
+        current_states = _head_boolean_states(current)
+        changes = []
+        for head_id, old_props in previous_states.items():
+            new_props = current_states.get(head_id)
+            if not new_props:
+                continue
+            for name in sorted(TRACKED_DEVICE_PROPERTIES):
+                if name in old_props and name in new_props and old_props[name] != new_props[name]:
+                    changes.append((head_id, name, old_props[name], new_props[name]))
+        if not changes:
+            continue
+        if current_at - previous_at > MAX_SNAPSHOT_TRANSITION_GAP_SECONDS:
+            counters["rejected_gap_too_long"] += len(changes)
+            continue
+        try:
+            by_head, by_zone = _zone_index(previous)
+        except ValueError:
+            counters["rejected_head_unmapped_in_earlier_snapshot"] += len(changes)
+            continue
+        for head_id, name, old_value, new_value in changes:
+            zones = by_head.get(head_id)
+            if not zones:
+                counters["rejected_head_unmapped_in_earlier_snapshot"] += 1
+                continue
+            if any(
+                item.get("kind") == name and item.get("head_id") == head_id
+                and previous_at <= item["timestamp"] <= current_at
+                for zone_id in zones for item in event_transitions.get(zone_id, [])
+            ):
+                counters["skipped_already_in_events"] += 1
+                continue
+            counters["derived"] += 1
+            for zone_id in zones:
+                derived.append((zone_id, by_zone.get(zone_id, {}), {
+                    "event_id": None, "timestamp": current_at, "at": _iso(current_at),
+                    "kind": name, "head_id": head_id,
+                    "old_value": old_value, "new_value": new_value,
+                    "source": "snapshot_diff", "quality": SNAPSHOT_TRANSITION_QUALITY,
+                    "interval_start": previous_at,
+                }))
+    return derived, counters
 
 
 def analyze_fibaro_event_history(snapshot: dict, events: list, start: int, end: int, *, snapshot_history=None) -> dict:
@@ -235,6 +324,19 @@ def analyze_fibaro_event_history(snapshot: dict, events: list, start: int, end: 
                 "zone_name": zone_metadata.get(zone_id, {}).get("name"), **transition
             })
 
+    snapshot_counters = Counter()
+    if history is not None and len(history) >= 2:
+        derived, snapshot_counters = _snapshot_state_transitions(
+            history, start, end, zone_transitions
+        )
+        for zone_id, zone, transition in derived:
+            zone_metadata.setdefault(zone_id, zone)
+            zone_transitions.setdefault(zone_id, []).append({
+                "zone_name": zone_metadata.get(zone_id, {}).get("name"), **transition
+            })
+            valid_timestamps.add(transition["timestamp"])
+        recognized += snapshot_counters["derived"]
+
     output_zones, total_transitions, suspected_spikes = [], 0, 0
     for zone_id, zone in sorted(zone_metadata.items()):
         transitions = sorted(zone_transitions[zone_id],
@@ -260,6 +362,13 @@ def analyze_fibaro_event_history(snapshot: dict, events: list, start: int, end: 
     elif heat_events:
         heat_status = "malformed_or_non_boolean_events"
         heat_reason = "heatRequired property events exist for mapped heads, but oldValue/newValue are not both booleans."
+    elif snapshot_counters["derived"]:
+        heat_status = "transitions_derived_from_snapshots"
+        heat_reason = (
+            "HC3 history has no heatRequired property events; transitions were derived from "
+            "state changes between consecutive persisted snapshots (time bounded by the two "
+            "capture times, not exact)."
+        )
     else:
         heat_status = "no_events_observed"
         heat_reason = (
@@ -298,6 +407,16 @@ def analyze_fibaro_event_history(snapshot: dict, events: list, start: int, end: 
             },
             "tracked_property_events": {name: tracked_property_events[name] for name in sorted(TRACKED_DEVICE_PROPERTIES)},
             "tracked_property_valid_transitions": {name: tracked_property_valid_transitions[name] for name in sorted(TRACKED_DEVICE_PROPERTIES)},
+            "snapshot_derived_transitions": {
+                "derived": snapshot_counters["derived"],
+                "observable_seconds": snapshot_counters["observable_seconds"],
+                "rejected_gap_too_long": snapshot_counters["rejected_gap_too_long"],
+                "rejected_head_unmapped_in_earlier_snapshot":
+                    snapshot_counters["rejected_head_unmapped_in_earlier_snapshot"],
+                "skipped_already_in_events": snapshot_counters["skipped_already_in_events"],
+                "max_gap_seconds": MAX_SNAPSHOT_TRANSITION_GAP_SECONDS,
+                "quality": SNAPSHOT_TRANSITION_QUALITY,
+            },
             "heat_required_history": {
                 "status": heat_status, "reason": heat_reason,
                 "current_snapshot_state": _snapshot_heat_required(snapshot),
