@@ -184,6 +184,53 @@ class FibaroCandidateDatasetTests(unittest.TestCase):
             self.assertTrue(manifest["source_event_payloads_retained"])
             self.assertEqual(manifest["historical_head_zone_mapping"], "event_time_snapshot_only")
 
+    def test_recent_backup_is_reused_instead_of_copying_the_database_again(self):
+        first = curate_database(str(self.db_path), apply=True, backup_dir=str(self.backup_dir))
+        self.assertFalse(first["backup_reused"])
+        # a new event changes the dataset, which forces a new curation write
+        with self.store.connection() as db:
+            event = {"id": 50, "timestamp": 950, "type": "ClimateZoneTemperatureChangedEvent",
+                     "data": {"id": 7, "oldValue": 20.5, "newValue": 21.0, "unit": "C"}}
+            db.execute("INSERT INTO fibaro_events(event_id,observed_at,event_type,payload_json,"
+                       "payload_sha256,collected_at) VALUES(50,950,?,?,?,1002)",
+                       (event["type"], json.dumps(event), "hash-50"))
+        second = curate_database(str(self.db_path), apply=True, backup_dir=str(self.backup_dir),
+                                 min_backup_interval_seconds=24 * 3600)
+        self.assertEqual(second["status"], "applied")
+        self.assertTrue(second["backup_reused"])
+        self.assertEqual(second["backup"], first["backup"])
+        self.assertEqual(second["backup_integrity"], ["reused_recent_verified_backup"])
+        self.assertEqual(len(list(self.backup_dir.glob("*.sqlite3"))), 1)   # no second full copy
+        self.assertEqual(second["raw_events_deleted"], 0)
+        self.assertEqual(second["fibaro_events_remaining"], 10)
+
+    def test_a_stale_backup_is_not_reused(self):
+        import os
+        first = curate_database(str(self.db_path), apply=True, backup_dir=str(self.backup_dir))
+        old = Path(first["backup"])
+        os.utime(old, (old.stat().st_atime, old.stat().st_mtime - 3 * 86400))
+        with self.store.connection() as db:
+            event = {"id": 51, "timestamp": 951, "type": "ClimateZoneTemperatureChangedEvent",
+                     "data": {"id": 7, "oldValue": 20.5, "newValue": 21.5, "unit": "C"}}
+            db.execute("INSERT INTO fibaro_events(event_id,observed_at,event_type,payload_json,"
+                       "payload_sha256,collected_at) VALUES(51,951,?,?,?,1003)",
+                       (event["type"], json.dumps(event), "hash-51"))
+        import time as _t
+        _t.sleep(1.1)       # backup file names carry a one second timestamp
+        second = curate_database(str(self.db_path), apply=True, backup_dir=str(self.backup_dir),
+                                 min_backup_interval_seconds=24 * 3600)
+        self.assertFalse(second["backup_reused"])
+        self.assertNotEqual(second["backup"], first["backup"])
+        self.assertEqual(second["backup_integrity"], ["ok"])
+
+    def test_default_still_creates_a_fresh_backup_every_time(self):
+        curate_database(str(self.db_path), apply=True, backup_dir=str(self.backup_dir))
+        import time as _t
+        _t.sleep(1.1)
+        second = curate_database(str(self.db_path), apply=True, backup_dir=str(self.backup_dir))
+        self.assertFalse(second["backup_reused"])
+        self.assertEqual(len(list(self.backup_dir.glob("*.sqlite3"))), 2)
+
     def test_missing_snapshot_fails_without_writing_or_deleting(self):
         with self.store.connection() as db:
             db.execute("DELETE FROM fibaro_snapshots")

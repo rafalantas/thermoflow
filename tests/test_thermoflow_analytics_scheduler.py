@@ -100,7 +100,10 @@ class AnalyticsSchedulerTests(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         self.assertEqual(curate.call_count, 2)
         self.assertEqual(curate.call_args_list[0].kwargs, {"apply": False})
-        self.assertEqual(curate.call_args_list[1].kwargs, {"apply": True})
+        self.assertEqual(
+            curate.call_args_list[1].kwargs,
+            {"apply": True, "min_backup_interval_seconds": 24 * 60 * 60},
+        )
         analytics.assert_called_once()
         self.assertTrue(analytics.call_args.kwargs["persist"])
         shadow.assert_called_once()
