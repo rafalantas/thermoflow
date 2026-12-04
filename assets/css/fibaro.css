@@ -21,15 +21,15 @@
 .comfort-banner.cold{border-color:#82bce8;background:color-mix(in srgb,#82bce8 9%,var(--panel2))}.comfort-banner.ok{border-color:var(--teal)}
 .comfort-list{display:grid;gap:8px}
 .comfort-row{border:1px solid var(--line);border-radius:9px;background:var(--panel2);min-width:0}
-.comfort-row>summary{display:grid;grid-template-columns:minmax(0,1.1fr) auto minmax(0,1.6fr) auto;align-items:center;gap:12px;padding:10px 12px;cursor:pointer;list-style:none;font-size:11px}
+.comfort-row>summary{display:grid;grid-template-columns:minmax(0,1.1fr) 112px minmax(0,1.6fr) 104px;align-items:center;gap:12px;padding:10px 12px;cursor:pointer;list-style:none;font-size:11px}
 .comfort-row>summary::-webkit-details-marker{display:none}
 .comfort-name{font-weight:600;overflow-wrap:anywhere}.comfort-name small{display:block;margin-top:2px;color:var(--muted);font-weight:400;font-size:9px}
-.comfort-chip{display:inline-block;padding:3px 9px;border-radius:99px;border:1px solid var(--line);font-size:9px;white-space:nowrap}
+.comfort-chip{display:inline-block;justify-self:start;padding:3px 9px;border-radius:99px;border:1px solid var(--line);font-size:9px;white-space:nowrap}
 .comfort-chip.cold{color:#82bce8;border-color:#82bce8}.comfort-chip.cooling{color:#82bce8}.comfort-chip.ok{color:var(--teal);border-color:var(--teal)}.comfort-chip.warm{color:#e5ad69;border-color:#e5ad69}.comfort-chip.unknown{color:var(--muted)}
 .comfort-cause{color:var(--text);font-size:10px;overflow-wrap:anywhere}.comfort-cause small{display:block;margin-top:2px;color:var(--muted);font-size:9px}
-.comfort-mins{font:10px var(--mono);color:var(--muted);white-space:nowrap}
+.comfort-mins{font:10px var(--mono);color:var(--muted);white-space:nowrap;text-align:right}
 .comfort-detail{padding:2px 12px 12px;border-top:1px solid var(--line);font-size:10px;line-height:1.6}
 .comfort-episode{padding:8px 0;border-bottom:1px dashed var(--line)}.comfort-episode:last-child{border-bottom:0}
 .comfort-episode strong{font-size:10px}.comfort-episode ul{margin:4px 0 0;padding-left:16px;color:var(--muted)}
 .comfort-note{margin:10px 0 0;color:var(--muted);font-size:10px;line-height:1.55}
-@media(max-width:620px){.comfort-row>summary{grid-template-columns:minmax(0,1fr) auto;gap:8px}.comfort-cause,.comfort-mins{grid-column:1 / -1}}
+@media(max-width:620px){.comfort-row>summary{grid-template-columns:minmax(0,1fr) auto;gap:8px}.comfort-cause,.comfort-mins{grid-column:1 / -1}.comfort-mins{text-align:left}}
