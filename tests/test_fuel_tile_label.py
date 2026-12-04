@@ -37,6 +37,17 @@ class FuelTileLabelTests(unittest.TestCase):
         self.assertNotIn("weekday:'long'", eta)
         self.assertIn("eta.getDay()", eta)
 
+    def test_range_is_shown_only_when_backend_sends_a_valid_pair(self):
+        # zakres czasu do rezerwy: dwie liczby skończone, inaczej sama wartość środkowa
+        self.assertIn("hopper.days_to_reserve_range", LIVE)
+        self.assertIn("length===2", LIVE)
+        self.assertIn("Number.isFinite", LIVE)
+        self.assertIn("zakres ", LIVE)
+        overview = (ROOT / "assets/js/overview.js").read_text(encoding="utf-8")
+        self.assertIn("days_to_reserve_range", overview)
+        self.assertIn("Zakres czasu do rezerwy", overview)
+        self.assertIn("days_range_basis", overview)
+
 
 if __name__ == "__main__":
     unittest.main()

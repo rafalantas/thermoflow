@@ -82,6 +82,8 @@
       row(hopper,'Szacowany zapas',h.remaining_kg==null?'—':fmtNum(h.remaining_kg,1)+' kg');
       row(hopper,'Poziom',h.remaining_percent==null?'—':fmtNum(h.remaining_percent,0)+' %');
       row(hopper,'Czas do rezerwy',h.days_to_reserve==null?'—':fmtNum(h.days_to_reserve,1)+' dni');
+      if(Array.isArray(h.days_to_reserve_range)&&h.days_to_reserve_range.length===2&&h.days_to_reserve_range.every(Number.isFinite))
+        row(hopper,'Zakres czasu do rezerwy',h.days_to_reserve_range.map(v=>fmtNum(v,1)).join('–')+' dni'+(h.days_range_basis?' ('+h.days_range_basis+')':''));
       row(hopper,'Metoda',h.method||'Brak informacji');
     }else hopper.append(node('p','overview-muted','Brak danych do oszacowania zapasu z dosypek i licznika.'));
     if(summary.last7)row(hopper,'Zużycie z ostatnich pełnych dób',fmtNum(summary.last7.kg_per_day,1)+' kg/dobę');

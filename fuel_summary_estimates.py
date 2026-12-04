@@ -68,6 +68,47 @@ def build_last7_estimate(
     return result
 
 
+MAX_RATE_ERROR = 0.5
+
+
+def eta_range(used_estimates, used, capacity, reserve, rmse_kg_per_day, mean_kg_per_day,
+              central_days, eta_for):
+    """Przedział czasu do rezerwy z dwóch jawnych źródeł niepewności, albo (None, None).
+
+    1. Rozjazd dostępnych oszacowań zużycia od dosypki (licznik, palnik, model): mniejsze
+       zużycie daje więcej zapasu i późniejszą rezerwę, większe wcześniejszą.
+    2. Błąd modelu dobowego (``rmse_loo``, kg/dobę) względem średniego zużycia: tempo spalania
+       zmienia się o ten ułamek. Zużycie kg_needed w tempie r*f trwa tyle co kg_needed/f w tempie r.
+
+    Bez żadnego z tych źródeł nie podajemy przedziału, żeby nie wymyślać liczb.
+    """
+    available = [value for value in used_estimates if value is not None]
+    if available and not min(available) - 1e-9 <= used <= max(available) + 1e-9:
+        return None, None   # wybrane zużycie spoza oszacowań (np. zapas awaryjny): brak podstaw
+    spread =max(available) - min(available) if len(available) >= 2 else 0.0
+    rate_error = 0.0
+    if rmse_kg_per_day and mean_kg_per_day and mean_kg_per_day > 0:
+        rate_error = min(MAX_RATE_ERROR, rmse_kg_per_day / mean_kg_per_day)
+    if (spread <= 0 and rate_error <= 0) or central_days is None:
+        return None, None
+    used_low = min(available) if available else used
+    used_high = max(available) if available else used
+    soonest = max(0.0, capacity - used_high - reserve) / (1 + rate_error)
+    latest = max(0.0, capacity - used_low - reserve) / (1 - rate_error)
+    early, late = eta_for(soonest), eta_for(latest)
+    if early is None or late is None:
+        return None, None
+    early, late = min(early, central_days), max(late, central_days)
+    if late - early < 0.1:
+        return None, None
+    basis = []
+    if spread > 0:
+        basis.append("rozbieżność oszacowań zużycia od dosypki")
+    if rate_error > 0:
+        basis.append("błąd modelu dobowego")
+    return [round(early, 1), round(late, 1)], " i ".join(basis)
+
+
 def build_last_refill_and_hopper(
     now: datetime, refills: list[dict], counter: dict, calibration: dict,
     model: dict | None, recent_periods: list[dict], week: dict | None,
@@ -119,12 +160,23 @@ def build_last_refill_and_hopper(
                 to_reserve, model, forecast, now, daily_model, known_temps
             )
             rate_source = "prognoza pogody i model domu"
+        rate = (week or {}).get("kg_per_day") or (
+            recent_periods[-1]["kg_per_day"] if recent_periods else None
+        )
         if days_to_reserve is None:
-            rate = (week or {}).get("kg_per_day") or (
-                recent_periods[-1]["kg_per_day"] if recent_periods else None
-            )
             days_to_reserve = round(to_reserve / rate, 1) if rate else None
             rate_source = "średnie zużycie z ostatnich dni"
+        forecast_based = rate_source == "prognoza pogody i model domu"
+
+        def eta_for(kg_needed):
+            if forecast_based:
+                return days_until(kg_needed, model, forecast, now, daily_model, known_temps)
+            return round(kg_needed / rate, 1) if rate else None
+
+        days_range, range_basis = eta_range(
+            [used_counter, used_burner, used_model], used, capacity, reserve,
+            (daily_model or {}).get("rmse_loo_kg_per_day"), (week or {}).get("kg_per_day"),
+            days_to_reserve, eta_for)
         hopper = {
             "capacity_kg": capacity,
             "reserve_kg": round(reserve, 1),
@@ -139,6 +191,8 @@ def build_last_refill_and_hopper(
             "to_reserve_kg": round(to_reserve, 1),
             "below_reserve": remaining <= reserve,
             "days_to_reserve": days_to_reserve,
+            "days_to_reserve_range": days_range,
+            "days_range_basis": range_basis,
             "days_source": rate_source,
             "method": method,
         }

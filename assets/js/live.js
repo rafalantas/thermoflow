@@ -26,7 +26,9 @@ function renderFuelTileMeta(){
   const lines=[duration&&eta?`wg sterownika (zwykle optymistyczny) · ${eta} · ${duration}`:'zapas paliwa wg sterownika'];
   const hopper=lastFuelSummary?.hopper;
   if(hopper&&hopper.remaining_kg!=null&&hopper.days_to_reserve!=null){
-    lines.push(`model z dosypek: ≈ ${Math.round(Number(hopper.remaining_kg))} kg · ok. ${Number(hopper.days_to_reserve).toLocaleString('pl-PL',{maximumFractionDigits:1})} dni do rezerwy`);
+    const range=Array.isArray(hopper.days_to_reserve_range)&&hopper.days_to_reserve_range.length===2&&hopper.days_to_reserve_range.every(Number.isFinite)?hopper.days_to_reserve_range:null;
+    const rangeText=range?` (zakres ${range.map(v=>v.toLocaleString('pl-PL',{maximumFractionDigits:1})).join('–')})`:'';
+    lines.push(`model z dosypek: ≈ ${Math.round(Number(hopper.remaining_kg))} kg · ok. ${Number(hopper.days_to_reserve).toLocaleString('pl-PL',{maximumFractionDigits:1})} dni do rezerwy${rangeText}`);
   }
   el.replaceChildren(...lines.flatMap((text,index)=>index?[document.createElement('br'),document.createTextNode(text)]:[document.createTextNode(text)]));
 }
