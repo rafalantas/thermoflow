@@ -19,6 +19,9 @@ from thermoflow_shadow_runtime import PATH as SHADOW_PATH, ShadowRuntime
 from thermoflow_unified_runtime import PATH as INTELLIGENCE_PATH, REFRESH_SECONDS, UnifiedRuntime
 from thermoflow_live_ml import LiveMLRuntime
 from thermoflow_emodul_store import persist_emodul_snapshot
+from thermoflow_emodul_alarms import sync_emodul_alarms_safe
+from thermoflow_weather_observations import http_json as _open_meteo_json, sync_weather_observations_safe
+from fuel_config import FUEL_LAT as _OBS_LAT, FUEL_LON as _OBS_LON, OM_ARCHIVE as _OBS_ARCHIVE, OM_FORECAST as _OBS_FORECAST
 from thermoflow_production_acceptance import PATH as ACCEPTANCE_PATH, build_acceptance_report
 from thermoflow_acceptance_evidence import build_acceptance_evidence
 from thermoflow_model_monitoring import PATH as MODEL_MONITORING_PATH, monitor_sqlite_database
@@ -2030,6 +2033,57 @@ def _poll_forever() -> None:
         time.sleep(30)
 
 
+SYNC_INTERVAL_SECONDS = 10 * 60
+SYNC_INITIAL_DELAY_SECONDS = 150
+
+
+def _sync_external_archives_once() -> dict:
+    """Archive eModul alarms and observed Open-Meteo weather in SQLite.
+
+    Read-only towards both services (GET only; alarms are never acknowledged).
+    Each part is rate-limited by its own collector state, fail-soft, and a missing
+    database or unapplied migration is a no-op.
+    """
+    database = os.getenv("THERMOFLOW_DB_PATH", "/var/lib/thermoflow/thermoflow.sqlite3")
+    result = {}
+    try:
+        token = _token()
+        if token:
+            uid = _user_id(token)
+            modules = _get(f"users/{uid}/modules", token)
+            wanted = os.getenv("TECH_MODULE_ID", "").strip()
+            module = next((m for m in modules if str(m.get("udid", "")) == wanted), None) if wanted else (modules[0] if modules else None)
+            udid = module.get("udid") if isinstance(module, dict) else None
+            if udid:
+                def fetch(start, end):
+                    return _get(f"users/{uid}/modules/{udid}/alarm_history/from/{start}/to/{end}/type/all", token)
+                result["alarms"] = sync_emodul_alarms_safe(
+                    fetch, str(udid), database,
+                    timezone_name=os.getenv("FUEL_TZ", "Europe/Warsaw"))
+    except Exception as error:
+        result["alarms"] = {"status": "error", "error_type": type(error).__name__}
+    result["weather"] = sync_weather_observations_safe(
+        _open_meteo_json, latitude=_OBS_LAT, longitude=_OBS_LON,
+        archive_url=_OBS_ARCHIVE, forecast_url=_OBS_FORECAST,
+        timezone_name=os.getenv("FUEL_TZ", "Europe/Warsaw"), database_path=database)
+    return result
+
+
+def _sync_external_forever() -> None:
+    time.sleep(SYNC_INITIAL_DELAY_SECONDS)
+    while True:
+        try:
+            outcome = _sync_external_archives_once()
+            print(json.dumps({"component": "thermoflow-external-sync", **{
+                name: {k: v for k, v in item.items() if k in ("status", "reason", "error_type", "inserted", "updated")}
+                for name, item in outcome.items() if isinstance(item, dict) and item.get("status") != "skipped"
+            }}), flush=True)
+        except Exception as error:
+            print(json.dumps({"component": "thermoflow-external-sync", "status": "error",
+                              "error_type": type(error).__name__}), flush=True)
+        time.sleep(SYNC_INTERVAL_SECONDS)
+
+
 def _refresh_intelligence_forever() -> None:
     while True:
         now = time.time()
@@ -2040,6 +2094,7 @@ def _refresh_intelligence_forever() -> None:
 
 if __name__ == "__main__":
     threading.Thread(target=_poll_forever, name="eModul-poller", daemon=True).start()
+    threading.Thread(target=_sync_external_forever, name="external-archive-sync", daemon=True).start()
     try:
         _analytics_scheduler_thread = start_background_scheduler()
     except Exception as error:

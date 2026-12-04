@@ -89,6 +89,7 @@ COPY thermoflow_burner_artifact_store.py /app/thermoflow_burner_artifact_store.p
 COPY thermoflow_burner_registration.py /app/thermoflow_burner_registration.py
 COPY thermoflow_burner_refresh.py /app/thermoflow_burner_refresh.py
 COPY thermoflow_payload_codec.py thermoflow_snapshot_compaction.py /app/
+COPY thermoflow_emodul_alarms.py thermoflow_weather_observations.py /app/
 COPY thermoflow_fuel_artifact_store.py /app/thermoflow_fuel_artifact_store.py
 COPY thermoflow_weather_forecast.py /app/thermoflow_weather_forecast.py
 
