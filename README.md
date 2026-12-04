@@ -180,6 +180,17 @@ python3 tools/import_refills.py dosypki.txt --send   # zapis do ThingSpeak
 
 Import wykonaj przed pierwszym wpisem dodanym przez API. Nowe dosypki najwygodniej dodawać Skrótem w iOS: „Poproś o dane wejściowe” (liczba) → „Pobierz zawartość URL” z metodą POST na `https://TWOJA-DOMENA/api/fuel/refill`, nagłówkami `X-Api-Token` i `Content-Type: application/json` oraz treścią JSON `kg` = dane wejściowe → „Pokaż powiadomienie”.
 
+### Porównanie pracy kotła przed i po zmianie ustawień
+
+`tools/boiler_regime_report.py` porównuje dwa okresy z lokalnej bazy (tylko odczyt, źródło `emodul`): rozpalenia na dobę, czas płomienia, udział stopni mocy, czas z CO poniżej 66 °C i powrotem poniżej 55 °C, CO przy gaśnięciu, przerwy między cyklami i szczyty spalin. Czas podaje się lokalny (Europe/Warsaw) albo ISO z przesunięciem strefy:
+
+```bash
+python3 tools/boiler_regime_report.py --db /mnt/thermoflow/db/thermoflow.sqlite3 \
+  --before "2026-12-01 16:05" "2026-12-04 19:10" --after "2026-12-04 19:10" "2026-12-08 12:00"
+```
+
+Wynik jest doradczy: wskazuje zależności, nie dowodzi przyczyny (pogoda, krótka próba i inne zmiany ustawień mieszają wynik), a przy okresie krótszym niż 2 doby raport to zaznacza. Te same obliczenia (`thermoflow_boiler_regime.py`) dają doradcze flagi anomalii cykli: twarde progi (spaliny powyżej 160 °C, CO blisko ochrony kotła 85 °C) oraz odchylenia od zwykłych cykli, dopiero od 20 cykli odniesienia.
+
 ## Struktura repozytorium
 
 ```text
@@ -190,6 +201,7 @@ Import wykonaj przed pierwszym wpisem dodanym przez API. Nowe dosypki najwygodni
 ├── fuel.py                       # zgodna wstecz aliasowa nazwa runtime ThermoFlow 2.0
 ├── thermoflow2_runtime.py        # kompozycja providerów i usług paliwa
 ├── tools/import_refills.py       # jednorazowy import historii dosypek
+├── tools/boiler_regime_report.py # porównanie pracy kotła w dwóch okresach (tylko odczyt)
 ├── index.html                    # dashboard i animowany schemat
 ├── favicon.svg                   # ikona dashboardu
 ├── nginx.conf                    # serwowanie strony i proxy do API
