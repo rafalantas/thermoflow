@@ -65,3 +65,32 @@ Zone temperature changes retain the explicit zone ID from the HC3 event.
 These are event observations, not periodic samples: missing intervals, initial
 state, temperature holds and state durations are not synthesized. Candidate
 datasets remain non-promoted and raw Fibaro events/snapshots are preserved.
+
+## heatRequired / windowOpened derived from snapshots
+
+HC3 event history contains temperature and setpoint events but **no**
+`heatRequired` or `windowOpened` property events (verified on production data:
+0 of 4,600+ stored events). The state is present in every persisted snapshot, so
+the shadow pipeline derives these transitions from consecutive snapshots:
+
+- A change between two snapshots is one transition. Its time is only bounded by
+  the two capture times, so it is stamped with the later capture and marked
+  `quality: observed_between_snapshots` (with `interval_start`).
+- The zone comes from the **earlier** snapshot; a future snapshot is never
+  applied retroactively.
+- A change across a gap longer than 30 minutes is rejected and counted
+  (`rejected_gap_too_long`): the gap could hide several toggles.
+- A change already present as a real HC3 event in the same interval is not
+  counted twice.
+- A local day's heat/window counters are trusted only if snapshots cover at least
+  90 % of the full day (or real tracked events exist). Otherwise they are
+  **unknown (`null`)**, not zero, and the day is excluded from ML as
+  `missing_feature`. Partial first/current days are therefore excluded.
+- Features that are constant in the training period (for example
+  `previous_day_window_opens` when no window was ever opened) are dropped before
+  fitting and listed in `dataset.dropped_constant_features`; the holdout never
+  influences that choice.
+
+Everything stays offline and shadow-only: no HC3 requests, no device commands, no
+model promotion. The audit is exposed under
+`event_audit.snapshot_derived_transitions`.
