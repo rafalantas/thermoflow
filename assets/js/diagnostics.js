@@ -16,7 +16,7 @@
   function render(payload,config){
     const state=$('diagnosticsHistoryState'),summary=$('diagnosticsSummary'),events=$('diagnosticsEvents');
     summary.replaceChildren();events.replaceChildren();
-    if(!payload?.configured||!payload?.connected||!Array.isArray(payload.series)){state.textContent='BRAK HISTORII';state.className='badge warn';events.append(row('Historia niedostępna','—',payload?.error||'ThingSpeak nie zwrócił serii historycznych.'));return;}
+    if(!payload?.configured||!payload?.connected||!Array.isArray(payload.series)){state.textContent='BRAK HISTORII';state.className='badge warn';events.append(row('Historia niedostępna','—',payload?.error||'API nie zwróciło serii historycznych.'));return;}
     const get=key=>points(payload,key),co=get('co'),flue=get('flue'),power=get('power'),ret=get('ret'),valve=get('valve'),opening=get('opening'),setpoint=get('setpoint'),floor=get('floor'),dhw=get('dhw'),rad=get('rad');
     const settings=analysisSettings(config);
     const coTarget=settings?.co_recovery_target,coLow=settings?.co_low_threshold;
@@ -24,7 +24,7 @@
     const maxGap=settings?.max_sample_gap_seconds,pumpWindow=settings?.pump_correlation_window_seconds;
     const powerActiveMin=settings?.boiler_power_active_min_kw,valveChangeMin=settings?.valve_change_min_delta;
     const settingsReady=[coTarget,coLow,returnMinimum,returnTolerance,minimumOpening,maxGap,pumpWindow,powerActiveMin,valveChangeMin].every(v=>v!=null&&Number.isFinite(Number(v)));
-    const intro=$('diagnosticsIntro');if(intro)intro.textContent=settingsReady?`Analiza ${fmt(payload.range_hours,0)} h z ThingSpeak. Cykl CO: spadek poniżej ${fmt(coLow,1)}°C → osiągnięcie ${fmt(coTarget,1)}°C. Ochrona powrotu: ${fmt(returnMinimum,1)}°C ±${fmt(returnTolerance,1)}°C. Progi pobrane z API; wyniki opisują zapisane próbki i nie sterują kotłem.`:'Analiza z zapisanych próbek ThingSpeak. Brakuje części konfiguracji z API; wyniki są oznaczone jako częściowe.';
+    const intro=$('diagnosticsIntro');if(intro)intro.textContent=settingsReady?`Analiza ${fmt(payload.range_hours,0)} h z lokalnej kopii ThingSpeak. Cykl CO: spadek poniżej ${fmt(coLow,1)}°C → osiągnięcie ${fmt(coTarget,1)}°C. Ochrona powrotu: ${fmt(returnMinimum,1)}°C ±${fmt(returnTolerance,1)}°C. Progi pobrane z API; wyniki opisują zapisane próbki i nie sterują kotłem.`:'Analiza z zapisanych próbek (lokalna kopia ThingSpeak). Brakuje części konfiguracji z API; wyniki są oznaczone jako częściowe.';
     const coQuality=quality(co,maxGap),returnQuality=quality(ret,maxGap);
     const coCycles=cycles(co,coLow,coTarget,maxGap);
     const cold=returnMinimum==null?{seconds:0,episodes:[]}:spans(ret,v=>v<returnMinimum,maxGap);
@@ -62,7 +62,7 @@
     notes.push(row('Temperatura spalin',flueDelta==null?'Brak danych':flue.length+' próbek','zmiana w zakresie: '+(flueDelta>0?'+':'')+fmt(flueDelta)+'°C · bez wnioskowania o zapłonie'));
     notes.push(row('Dostępność serii',[co,flue,power,ret,valve,opening,floor,dhw,rad].filter(x=>x.length).length+'/9','brakujące serie nie są estymowane · zadana 4D: '+(setpoint.length?'dostępna':'brak')+' · próbki powrotu: '+returnQuality.count));
     notes.forEach(e=>events.append(e));
-    $('diagnosticsHistoryMeta').textContent='Źródło: ThingSpeak · '+fmt(payload.range_hours)+' h · mediana odstępu próbek CO: '+(coQuality.median==null?'brak danych':fmt(coQuality.median,0)+' s')+' · przerwy >'+fmt(maxGap,0)+' s wyłączone z czasu zdarzeń · odświeżanie ręczne · tylko odczyt.';
+    $('diagnosticsHistoryMeta').textContent='Źródło: ThingSpeak (lokalna kopia) · '+fmt(payload.range_hours)+' h · mediana odstępu próbek CO: '+(coQuality.median==null?'brak danych':fmt(coQuality.median,0)+' s')+' · przerwy >'+fmt(maxGap,0)+' s wyłączone z czasu zdarzeń · odświeżanie ręczne · tylko odczyt.';
   }
   const configPromise=ThermoFlowApi.get('/api/diagnostics').then(response=>response.json()).catch(()=>null);
   let selectedHours=24,loading=false;
@@ -108,7 +108,7 @@
       const failed=responses.find(payload=>!payload?.configured||!payload?.connected||!Array.isArray(payload.series));
       if(failed){
         render(failed,config);
-        setLoadStatus('Nie udało się pobrać pełnego zakresu. Sprawdź połączenie z ThingSpeak i spróbuj ponownie.',0,total);
+        setLoadStatus('Nie udało się pobrać pełnego zakresu. Sprawdź połączenie z API i spróbuj ponownie.',0,total);
         return;
       }
       setLoadStatus('Łączę próbki według czasu i obliczam podsumowanie…',total,total);
@@ -125,7 +125,7 @@
       render({configured:true,connected:true,series:[...combined.values()],range_hours:selectedHours,fetched_at:new Date().toISOString()},config);
       setLoadStatus('Gotowe. Pobrano '+total+' '+(total===1?'część dobową':'części dobowych')+'; próbki scalono i przeanalizowano.',total,total,true);
     }catch(_){
-      render({configured:true,connected:false,error:'Nie udało się pobrać historii ThingSpeak.'},null);
+      render({configured:true,connected:false,error:'Nie udało się pobrać historii.'},null);
       setLoadStatus('Błąd pobierania. Sprawdź połączenie i użyj przycisku Odśwież.',0,total);
     }finally{
       loading=false;

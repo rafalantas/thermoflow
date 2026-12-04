@@ -887,7 +887,7 @@ def _read_history(hours: int, requested_series: set[str] | None = None, requeste
         "range_hours": round((end.timestamp() - start.timestamp()) / 3600, 2),
         "from": start.isoformat(),
         "to": end.isoformat(),
-        "resolution": "Próbki zapisane w ThingSpeak (zwykle co około 40 sekund).",
+        "resolution": "Próbki zapisane w ThingSpeak (zwykle co około minuty).",
         "point_format": (
             "[unix_timestamp_seconds, value]" if output_format == "full" else
             "changes: [unix_timestamp_seconds, value] tylko przy zmianie wartości (wartość obowiązuje do następnego punktu) "
