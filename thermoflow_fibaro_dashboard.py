@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 from thermoflow_fibaro_diagnostics import zone_reading
+from thermoflow_fibaro_event_history import flag_temperature_spikes
 from thermoflow_fibaro_history_collector import FibaroHistoryCollector
 from thermoflow_store import DEFAULT_DB_PATH, SQLiteStore
 
@@ -130,6 +131,23 @@ def read_fibaro_dashboard(database_path=None, *, days=14, now=None):
         })
     history.sort(key=lambda item: (item["timestamp"], item["event_id"] or 0))
 
+    # Mark (never drop) transient sensor spikes with the same rule the event analysis
+    # uses: a jump of at least 5 C that returns near the previous value within 15 min.
+    # Each point gets a boolean so a chart can leave them out; the raw events stay.
+    per_zone = {}
+    for index, item in enumerate(history):
+        per_zone.setdefault(item["zone_id"], []).append({
+            "kind": "temperature", "event_id": index, "timestamp": item["timestamp"],
+            "old_value_c": item["old"], "new_value_c": item["value"],
+        })
+    for transitions in per_zone.values():
+        flag_temperature_spikes(transitions)
+        for transition in transitions:
+            history[transition["event_id"]]["spike"] = (
+                transition.get("quality") == "suspected_transient_spike"
+            )
+    suspected_spikes = sum(1 for item in history if item.get("spike"))
+
     snapshot_at = latest.get("captured_at") if latest else None
     age = max(0, stamp - snapshot_at) if snapshot_at else None
     if snapshot_at is None:
@@ -154,6 +172,7 @@ def read_fibaro_dashboard(database_path=None, *, days=14, now=None):
         "zones": zones,
         "history": history,
         "history_count": len(history),
+        "suspected_spikes": suspected_spikes,
         "collector": collector.status(),
         "read_only": True,
         "safety": {
