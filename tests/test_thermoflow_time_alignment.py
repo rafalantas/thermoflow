@@ -1,8 +1,9 @@
 import unittest
+from thermoflow_analytics_store import FEATURE_SCHEMA
 from thermoflow_time_alignment import align_observations, normalize_timestamp, timestamp_labels
 
 def feature(stamp, transitions):
-    return {"values": {"schema": "thermoflow-fibaro-heating-feature/2",
+    return {"values": {"schema": FEATURE_SCHEMA,
                        "observed_at": stamp, "transitions": transitions}}
 
 class TimeAlignmentTests(unittest.TestCase):

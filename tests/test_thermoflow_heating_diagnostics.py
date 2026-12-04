@@ -104,7 +104,7 @@ class HeatingDiagnosticsTests(unittest.TestCase):
 
     def test_thingSpeak_fields_are_kept_as_raw_numeric_features(self):
         from thermoflow_time_alignment import align_observations
-        feature = {"values": {"schema": "thermoflow-fibaro-heating-feature/2",
+        feature = {"values": {"schema": FEATURE_SCHEMA,
                               "observed_at": 1000, "transitions": [
                                   {"source_event_id": 1, "signal": "setpoint"}]}}
         samples = [{"source": "thingspeak:valve_pumps_fuel", "source_key": "c:1",

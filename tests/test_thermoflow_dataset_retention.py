@@ -140,6 +140,11 @@ class BackupRetentionTests(unittest.TestCase):
         self.assertEqual(prune_curation_backups("does-not-exist", keep=2)["removed"], [])
 
 
+# Realistic epoch: aggregate windows must have positive bounds, which a fixture
+# near 1970 (a local day starting before the epoch) cannot satisfy.
+BASE = 1_800_000_000
+
+
 class SchedulerRegressionTests(unittest.TestCase):
     """The scheduler used to look up a v2 dataset while curation stored v3, so
     every cycle looked "changed" and made a full database backup. These tests
@@ -155,41 +160,41 @@ class SchedulerRegressionTests(unittest.TestCase):
                         "currentTemperatureHeating": 20.0, "currentSetpointHeating": 21.0, "devices": [70]}}],
                     "heads": [{"id": 70, "properties": {"heatRequired": True}}]}
         with self.store.connection() as db:
-            db.execute("INSERT INTO fibaro_snapshots(captured_at,payload_json,payload_sha256) VALUES(1000,?,'s')",
-                       (json.dumps(snapshot),))
+            db.execute("INSERT INTO fibaro_snapshots(captured_at,payload_json,payload_sha256) VALUES(?,?,'s')",
+                       (BASE + 1000, json.dumps(snapshot)))
             for index in range(3):
-                event = {"id": index + 1, "timestamp": 2000 + index * 600, "type": "ClimateZoneTemperatureChangedEvent",
+                event = {"id": index + 1, "timestamp": BASE + 2000 + index * 600, "type": "ClimateZoneTemperatureChangedEvent",
                          "data": {"id": 7, "oldValue": 20.0 + index * 0.1, "newValue": 20.1 + index * 0.1}}
                 db.execute("INSERT INTO fibaro_events(event_id,observed_at,event_type,payload_json,payload_sha256,"
                            "collected_at) VALUES(?,?,?,?,?,?)",
-                           (index + 1, event["timestamp"], event["type"], json.dumps(event), f"e{index}", 3000))
+                           (index + 1, event["timestamp"], event["type"], json.dumps(event), f"e{index}", BASE + 3000))
 
     def backups(self):
         return list((self.database.parent / "backups").glob(f"{BACKUP_PREFIX}*.sqlite3"))
 
     def test_unchanged_content_does_not_back_up_again(self):
-        first = run_once(str(self.database), now=5000)
+        first = run_once(str(self.database), now=BASE + 5000)
         self.assertEqual(first["status"], "completed")
         self.assertEqual(first["curation"]["status"], "applied")
         self.assertEqual(len(self.backups()), 1)
-        second = run_once(str(self.database), now=5600)
+        second = run_once(str(self.database), now=BASE + 5600)
         self.assertEqual(second["curation"]["status"], "unchanged")
         self.assertEqual(len(self.backups()), 1)          # was one backup per cycle before the fix
 
     def test_scheduler_and_curation_agree_on_the_stored_version(self):
-        run_once(str(self.database), now=5000)
+        run_once(str(self.database), now=BASE + 5000)
         with self.store.connection() as db:
             row = db.execute("SELECT version,content_sha256 FROM datasets WHERE name=?", (DATASET_NAME,)).fetchone()
         self.assertEqual(row["version"], dataset_version_for(row["content_sha256"]))
 
     def test_old_versions_are_retired_after_content_changes(self):
-        run_once(str(self.database), now=5000)
+        run_once(str(self.database), now=BASE + 5000)
         with self.store.connection() as db:
-            event = {"id": 99, "timestamp": 9000, "type": "ClimateZoneTemperatureChangedEvent",
+            event = {"id": 99, "timestamp": BASE + 9000, "type": "ClimateZoneTemperatureChangedEvent",
                      "data": {"id": 7, "oldValue": 20.3, "newValue": 19.9}}
             db.execute("INSERT INTO fibaro_events(event_id,observed_at,event_type,payload_json,payload_sha256,"
-                       "collected_at) VALUES(99,9000,?,?,'e99',9001)", (event["type"], json.dumps(event)))
-        second = run_once(str(self.database), now=9500)
+                       "collected_at) VALUES(99,?,?,?,'e99',?)", (BASE + 9000, event["type"], json.dumps(event), BASE + 9001))
+        second = run_once(str(self.database), now=BASE + 9500)
         self.assertEqual(second["curation"]["status"], "applied")
         self.assertGreaterEqual(second["retention"]["datasets_retired"], 1)
         with self.store.connection() as db:
