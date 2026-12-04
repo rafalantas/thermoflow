@@ -67,3 +67,34 @@ Migration `003_lookup_indexes.sql` adds indexes for exactly these lookups.
 They are intentionally non-unique so the migration cannot fail on a database
 that already holds duplicates. `SQLiteStore.migrate()` also runs
 `PRAGMA optimize` so the planner statistics follow the new indexes.
+
+## eModul alarms and observed weather (migrations 004 and 005)
+
+Two sources that explain fuel use and anomalies were never archived:
+
+- **`emodul_alarms`** (migration 004): the controller's alarm / warning /
+  notification history. An alarm has a lifecycle, so rows are upserted by
+  `(module_id, alarm_id)`; the clear time is filled in when the alarm clears and an
+  identical replay is a no-op. The first successful run back-fills 60 days, later
+  runs re-read the last 3 days. The upstream call is a plain GET of
+  `alarm_history`; alarms are never acknowledged.
+- **`weather_observations`** (migration 005): observed daily mean temperature,
+  solar radiation and maximum wind from Open-Meteo, completed days only. Source
+  `open-meteo-recent` holds the latest 7 days (they can still be revised, so they
+  are updated in place), `open-meteo-archive` is back-filled once (90 days) and
+  then extended with an 8-day lag. It is a separate table on purpose: the
+  forecast-accuracy evaluation reads `weather_forecasts` and must not see
+  observations. Latitude and longitude are not stored.
+
+One daemon thread in the API process runs both (alarms at most every 10 minutes,
+weather at most every 6 hours; each is rate-limited by its own `collector_state`
+row and is fail-soft). A missing database or unapplied migration makes it a no-op,
+and the API never applies migrations itself, so apply 004 and 005 explicitly:
+`python -m thermoflow_db_admin <database> migrate`. Open-Meteo remains a
+supplement: its failure never affects an endpoint.
+
+```sql
+SELECT started_at, cleared_at, alarm_type, txt_id FROM emodul_alarms ORDER BY started_at DESC;
+SELECT day, source, temperature_mean_c, solar_mj_m2, wind_max_kmh
+  FROM weather_observations ORDER BY day DESC;
+```
