@@ -29,6 +29,14 @@ class FuelTileLabelTests(unittest.TestCase):
         self.assertNotIn("window.ThermoFlowFuelSummary", LIVE)
         self.assertLess(LIVE.index("renderFuelTileMeta"), LIVE.index("function applyLive"))
 
+    def test_eta_names_the_weekday_in_the_genitive_after_do(self):
+        # "do niedziela" is ungrammatical; Intl gives the nominative, so the names are explicit
+        eta = LIVE[LIVE.index("function formatFuelEta"):].split(chr(10), 1)[0]
+        for name in ("niedzieli", "poniedziałku", "wtorku", "środy", "czwartku", "piątku", "soboty"):
+            self.assertIn(f"'{name}'", eta)
+        self.assertNotIn("weekday:'long'", eta)
+        self.assertIn("eta.getDay()", eta)
+
 
 if __name__ == "__main__":
     unittest.main()
