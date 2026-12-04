@@ -87,6 +87,7 @@ COPY thermoflow_unified_runtime.py thermoflow_intelligence_bundle.py thermoflow_
 COPY thermoflow_burner_live.py thermoflow_fuel_live.py thermoflow_live_ml.py /app/
 COPY thermoflow_burner_artifact_store.py /app/thermoflow_burner_artifact_store.py
 COPY thermoflow_burner_registration.py /app/thermoflow_burner_registration.py
+COPY thermoflow_burner_refresh.py /app/thermoflow_burner_refresh.py
 COPY thermoflow_fuel_artifact_store.py /app/thermoflow_fuel_artifact_store.py
 COPY thermoflow_weather_forecast.py /app/thermoflow_weather_forecast.py
 

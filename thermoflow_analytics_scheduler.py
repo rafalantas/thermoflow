@@ -14,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 
+from thermoflow_burner_refresh import refresh_burner_model_safe
 from thermoflow_dataset_retention import retire_superseded_candidates
 from thermoflow_fibaro_curate import DATASET_NAME, curate_database, dataset_version_for
 from thermoflow_fibaro_history_collector import FibaroHistoryCollector
@@ -188,6 +189,19 @@ def run_once(database_path: str = DEFAULT_DB_PATH, *, now: int | None = None) ->
     }
 
 
+def run_cycle(database_path: str = DEFAULT_DB_PATH) -> dict:
+    """One scheduler cycle: local Burner model refresh, then the Fibaro analytics.
+
+    The Burner step is independent of Fibaro evidence (it reads only mirrored FIRE
+    samples, makes no network request, and is rate-limited internally), so it runs
+    first and can never prevent or be prevented by the Fibaro cycle.
+    """
+    burner = refresh_burner_model_safe(database_path)
+    result = run_once(database_path)
+    result["burner_model"] = burner
+    return result
+
+
 def run_scheduler(cycle, *, interval_seconds=DEFAULT_INTERVAL_SECONDS,
                   max_cycles=None, wait=time.sleep):
     if (type(interval_seconds) is not int
@@ -263,7 +277,7 @@ def start_background_scheduler(
         if initial_delay_seconds:
             wait(initial_delay_seconds)
         run_scheduler(
-            lambda: run_once(path),
+            lambda: run_cycle(path),
             interval_seconds=interval_seconds,
         )
 
@@ -287,7 +301,7 @@ def main(argv=None):
     if not MIN_INTERVAL_SECONDS <= args.interval_seconds <= MAX_INTERVAL_SECONDS:
         parser.error("--interval-seconds must be between 3600 and 86400")
     run_scheduler(
-        lambda: run_once(args.database),
+        lambda: run_cycle(args.database),
         interval_seconds=args.interval_seconds,
         max_cycles=1 if args.once else None,
     )

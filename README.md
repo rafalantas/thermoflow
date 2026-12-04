@@ -128,6 +128,8 @@ Endpoint diagnostyczny pobiera dane bezpośrednio z eModul na żądanie. Oprócz
 | `THERMOFLOW_THINGSPEAK_INITIAL_START` | Nie | Opcjonalny początek backfillu jako UTC Unix timestamp; ma zastosowanie przy pierwszym uruchomieniu lub dodaniu nowego kanału. |
 | `THERMOFLOW_THINGSPEAK_INTERVAL_SECONDS` | Nie | Odstęp cyklu kolektora; domyślnie 300 sekund. |
 | `THERMOFLOW_THINGSPEAK_REQUEST_INTERVAL_SECONDS` | Nie | Minimalny odstęp między żądaniami GET; domyślnie 15 sekund. |
+| `THERMOFLOW_BURNER_REFRESH_ENABLED` | Nie | Automatyczne odświeżanie modelu czasu cyklu palnika z lokalnej historii FIRE (raz na dobę, bez ruchu sieciowego, tylko tryb cienia); domyślnie włączone. `false` wyłącza. |
+| `THERMOFLOW_BURNER_MIN_GAIN` | Nie | Minimalny względny zysk MAE modelu nad najlepszym punktem odniesienia na holdoutcie, żeby model został zarejestrowany; domyślnie 0,15. |
 | `THINGSPEAK_FIRE_WRITE_KEY` | Wymagany dla zapisu czujnika ognia | Klucz Write API osobnego kanału czujnika ognia. |
 | `THINGSPEAK_FIRE_READ_KEY` | Nie | Klucz Read API kanału czujnika ognia, jeśli kanał jest prywatny. |
 | `THINGSPEAK_WRITE_INTERVAL_SECONDS` | Nie | Odstęp zapisu; domyślnie 40 sekund, minimum 35. |
