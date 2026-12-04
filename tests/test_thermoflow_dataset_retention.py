@@ -110,6 +110,49 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(result["datasets_retired"], 0)
         self.assertEqual(result["per_dataset"][name]["protected"], ["v3-used"])
 
+    def test_superseded_v2_family_is_fully_retired_once_v3_exists(self):
+        self.add_dataset("fibaro_heating_history_v2", "v2-last", 100, feature_set="fibaro_heating_event_v2")
+        self.add_dataset("fibaro_heating_history_v3", "v3-new", 200, feature_set="fibaro_heating_event_v3")
+        result = retire_superseded_candidates(self.database)
+        info = result["per_dataset"]["fibaro_heating_history_v2"]
+        self.assertEqual((info["kept"], info["retired"]), ([], ["v2-last"]))
+        self.assertEqual(info["superseded_by"], "fibaro_heating_history_v3")
+        self.assertEqual(info["feature_windows"], 3)
+        with self.store.connection() as db:
+            self.assertEqual({r[0] for r in db.execute("SELECT version FROM datasets")}, {"v3-new"})
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM feature_windows WHERE "
+                                        "feature_set='fibaro_heating_event_v2'").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM feature_windows WHERE "
+                                        "feature_set='fibaro_heating_event_v3'").fetchone()[0], 3)
+
+    def test_v2_is_kept_while_its_successor_does_not_exist_yet(self):
+        self.add_dataset("fibaro_heating_history_v2", "v2-only", 100, feature_set="fibaro_heating_event_v2")
+        result = retire_superseded_candidates(self.database)
+        self.assertEqual(result["datasets_retired"], 0)
+        self.assertEqual(result["per_dataset"]["fibaro_heating_history_v2"]["kept"], ["v2-only"])
+        self.assertEqual(self.counts(), (1, 3))
+
+    def test_superseded_v2_is_still_protected_when_promoted_or_referenced(self):
+        self.add_dataset("fibaro_heating_history_v2", "v2-promoted", 100, status="promoted",
+                         feature_set="fibaro_heating_event_v2")
+        self.add_dataset("fibaro_heating_history_v2", "v2-used", 101, feature_set="fibaro_heating_event_v2")
+        self.add_dataset("fibaro_heating_history_v3", "v3-new", 200, feature_set="fibaro_heating_event_v3")
+        with self.store.connection() as db:
+            db.execute("INSERT INTO model_evaluations(model_name,model_version,dataset_version,evaluated_at,"
+                       "metrics_json,status) VALUES('m','1','v2-used',1,'{}','ok')")
+        result = retire_superseded_candidates(self.database)
+        info = result["per_dataset"]["fibaro_heating_history_v2"]
+        self.assertEqual(info["retired"], [])
+        self.assertEqual(sorted(info["protected"]), ["v2-promoted", "v2-used"])
+
+    def test_dry_run_reports_the_v2_retirement_without_deleting(self):
+        self.add_dataset("fibaro_heating_history_v2", "v2-last", 100, feature_set="fibaro_heating_event_v2")
+        self.add_dataset("fibaro_heating_history_v3", "v3-new", 200, feature_set="fibaro_heating_event_v3")
+        before = self.counts()
+        result = retire_superseded_candidates(self.database, dry_run=True)
+        self.assertEqual(result["per_dataset"]["fibaro_heating_history_v2"]["retired"], ["v2-last"])
+        self.assertEqual(self.counts(), before)
+
     def test_rejects_bad_arguments_and_missing_database(self):
         with self.assertRaises(ValueError):
             retire_superseded_candidates(self.database, keep=0)
