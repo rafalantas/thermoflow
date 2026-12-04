@@ -61,22 +61,18 @@ def test_refill_history_does_not_render_notes():
     assert "n(r.kg,1)+' kg</b>" in render
 
 
-def test_telemetry_quality_panel_uses_read_only_audit_endpoint_and_handles_missing_data():
-    source = (ROOT / "assets/js/fuel-panel.js").read_text(encoding="utf-8")
+def test_telemetry_audit_panel_is_not_in_the_gui():
+    # POST /api/fuel/telemetry-audit needs X-Api-Token, which a browser must never hold, so the
+    # button could only ever answer 401. The endpoint stays for administrators (curl with the token).
     html = (ROOT / "index.html").read_text(encoding="utf-8")
-    assert 'id="fuelTelemetryQuality"' in html
-    # The audit runs on demand: POST starts the bounded job, GET reads its status; entering
-    # the view never triggers a history download.
-    assert "get('/api/fuel/telemetry-audit')" in source
-    assert "ThermoFlowApi.post('/api/fuel/telemetry-audit')" in source
-    assert "wejście do widoku nie pobiera historii" in html
-    assert "if(!audit){" in source                   # no audit yet / unsupported API: explained, not blank
-    assert "if(!channels.length){" in source         # audit without channel data: explained, not blank
-    assert "timestamp_unusable_samples" in source
-    assert "duplicate_timestamp_feeds" in source
-    assert "loss_percent" in source
-    assert "Audyt read-only" in source
-    assert "fuelTelemetryQuality" in source
+    scripts = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "assets/js").glob("*.js"))
+    styles = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "assets/css").glob("*.css"))
+    for needle in ("fuelTelemetryQuality", "fuelTelemetryAuditRun", "fuelTelemetryAuditMeta",
+                   "fuel-telemetry-quality-panel", "Uruchom audyt"):
+        assert needle not in html, needle
+    assert "/api/fuel/telemetry-audit" not in scripts
+    assert "fuelTelemetryQuality" not in scripts
+    assert "fuel-quality-" not in styles and "fuel-telemetry-quality-panel" not in styles
 
 
 def test_fuel_chart_does_not_draw_zero_or_negative_counter_values():
@@ -127,8 +123,6 @@ def test_fuel_mobile_telemetry_panel_cannot_collapse_to_narrow_column():
     assert "@media(max-width:600px)" in css
     assert "#fuelCard .fuel-analysis-side{\n    display:grid;" in css
     assert "grid-column:1/-1;" in css
-    assert "#fuelCard .fuel-telemetry-quality-panel .fuel-detail-heading h4" in css
-    assert "#fuelCard .fuel-quality-fields{grid-template-columns:minmax(0,1fr)}" in css
     assert "overflow-wrap:anywhere" in css
 
 
