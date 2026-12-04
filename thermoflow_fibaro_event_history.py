@@ -197,6 +197,10 @@ def _snapshot_state_transitions(history, start, end, event_transitions):
     return derived, counters
 
 
+# Public name for other read-only views (the dashboard marks the same spikes with the same rule).
+flag_temperature_spikes = _temperature_spike_flags
+
+
 def analyze_fibaro_event_history(snapshot: dict, events: list, start: int, end: int, *, snapshot_history=None) -> dict:
     """Summarize observed transitions and expose why tracked events are absent."""
     if (isinstance(start, bool) or isinstance(end, bool)
