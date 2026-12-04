@@ -58,15 +58,20 @@ def test_refill_history_does_not_render_notes():
     assert "r.note" not in render
     assert "Bez notatki" not in render
     assert "date(r.ts)" in render
-    assert "n(r.kg,1)+' kg'" in render
+    assert "n(r.kg,1)+' kg</b>" in render
 
 
 def test_telemetry_quality_panel_uses_read_only_audit_endpoint_and_handles_missing_data():
     source = (ROOT / "assets/js/fuel-panel.js").read_text(encoding="utf-8")
     html = (ROOT / "index.html").read_text(encoding="utf-8")
     assert 'id="fuelTelemetryQuality"' in html
-    assert "/api/fuel/telemetry-audit?days=30" in source
-    assert "audit?.raw_ingestion_quality||null" in source
+    # The audit runs on demand: POST starts the bounded job, GET reads its status; entering
+    # the view never triggers a history download.
+    assert "get('/api/fuel/telemetry-audit')" in source
+    assert "ThermoFlowApi.post('/api/fuel/telemetry-audit')" in source
+    assert "wejście do widoku nie pobiera historii" in html
+    assert "if(!audit){" in source                   # no audit yet / unsupported API: explained, not blank
+    assert "if(!channels.length){" in source         # audit without channel data: explained, not blank
     assert "timestamp_unusable_samples" in source
     assert "duplicate_timestamp_feeds" in source
     assert "loss_percent" in source
@@ -106,7 +111,7 @@ def test_production_acceptance_card_is_present_and_versioned():
     assert "acceptance-panel.js?v=__APP_COMMIT__" in html
     assert "/api/thermoflow/v1/acceptance" in script
     assert "thermoflow-production-acceptance/2" in script
-    assert "Brak danych nie oznacza zaliczenia" in html
+    assert "Brak danych nie jest zaliczeniem" in html
     assert "55°C ±1°C" in html
     assert ".acceptance-gates" in css
 
@@ -151,7 +156,7 @@ def test_unified_intelligence_renders_digital_twin_trends():
     css = (ROOT / "assets/css/components.css").read_text(encoding="utf-8")
     assert 'id="intelligenceDigitalTwin"' in html
     assert "renderDigitalTwin(data?.digital_twin)" in script
-    assert "Ekstrapolacja ostatniego trendu" in script
+    assert "Ekstrapolacja trendu temperatur" in script
     assert "intelligence-twin-values" in script
     assert ".intelligence-digital-twin" in css
 
@@ -185,3 +190,23 @@ def test_comfort_banner_never_reports_all_clear_when_zones_have_no_assessment():
     assert "Żadna z ocenianych stref" in script             # all-clear wording only covers assessed zones
     assert "Bez oceny (brak danych):" in script             # partially unknown zones are named
     assert "Żadna strefa nie jest teraz poniżej nastawy." not in script
+
+
+def _run_all():
+    """Run every test_* function. Executed as a script (as CI does), a bare function named
+    test_* is never called, so these regressions used to protect nothing."""
+    tests = [(name, fn) for name, fn in globals().items() if name.startswith("test_") and callable(fn)]
+    failures = []
+    for name, fn in tests:
+        try:
+            fn()
+        except Exception as error:               # report all, not just the first
+            failures.append((name, f"{type(error).__name__}: {error}"))
+    for name, reason in failures:
+        print(f"FAIL {name}: {reason}")
+    assert not failures, f"{len(failures)} of {len(tests)} frontend regression tests failed"
+    print(f"Frontend regressions: {len(tests)} tests: OK")
+
+
+if __name__ == "__main__":
+    _run_all()
