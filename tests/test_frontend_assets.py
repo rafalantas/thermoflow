@@ -45,7 +45,7 @@ assert "assets/js/intelligence-panel.js" in audit.assets
 assert "assets/js/backup-panel.js" in audit.assets
 assert "assets/css/backup.css" in audit.assets
 assert {"intelligenceLive", "intelligenceBenchmarks", "intelligenceRefresh", "intelligenceStatus",
-        "shadowStatus", "diagnosticsHistoryTitle"}.issubset(audit.ids)
+        "diagnosticsHistoryTitle"}.issubset(audit.ids)
 for asset in audit.assets:
     assert (ROOT / asset).is_file(), f"Missing frontend asset: {asset}"
 print(f"Frontend assets: {len(audit.assets)} paths, {len(audit.ids)} stable IDs, inline SVG: OK")
@@ -99,32 +99,6 @@ def test_weather_aware_pellet_forecast_has_one_canonical_fuel_location():
     assert "data-view-target=\"fuel\" aria-selected=\"false\">Paliwo i prognoza" in html
 
 
-def test_production_acceptance_card_is_present_and_versioned():
-    html = (ROOT / "index.html").read_text(encoding="utf-8")
-    script = (ROOT / "assets/js/acceptance-panel.js").read_text(encoding="utf-8")
-    css = (ROOT / "assets/css/components.css").read_text(encoding="utf-8")
-    assert 'id="acceptanceCard"' in html
-    assert 'id="acceptanceSummary"' in html
-    assert 'id="acceptanceGates"' in html
-    assert 'id="acceptanceRefresh"' in html
-    assert "assets/js/acceptance-panel.js" in html
-    assert "acceptance-panel.js?v=__APP_COMMIT__" in html
-    assert "/api/thermoflow/v1/acceptance" in script
-    assert "thermoflow-production-acceptance/2" in script
-    assert "Brak danych nie jest zaliczeniem" in html
-    assert "55°C ±1°C" in html
-    assert ".acceptance-gates" in css
-
-
-def test_production_acceptance_card_never_treats_unknown_as_passed():
-    script = (ROOT / "assets/js/acceptance-panel.js").read_text(encoding="utf-8")
-    assert "Nieznany status" in script
-    assert "Odbiór niedostępny" in script
-    assert "Brak danych nie oznacza zaliczenia" in script
-    assert "ready_for_manual_signoff" in script
-    assert "automatic_signoff" not in script
-
-
 def test_fuel_analytics_layout_keeps_mobile_panels_full_width():
     css = (ROOT / "assets/css/fuel.css").read_text(encoding="utf-8")
     html = (ROOT / "index.html").read_text(encoding="utf-8")
@@ -136,18 +110,6 @@ def test_fuel_analytics_layout_keeps_mobile_panels_full_width():
     assert "@media(max-width:760px)" in css
     assert "grid-template-columns:minmax(0,1fr)" in css
     assert ".fuel-analysis-layout .fuel-detail-panel" in css
-
-
-def test_digital_twin_is_rendered_in_acceptance_card():
-    html = (ROOT / "index.html").read_text(encoding="utf-8")
-    script = (ROOT / "assets/js/acceptance-panel.js").read_text(encoding="utf-8")
-    css = (ROOT / "assets/css/components.css").read_text(encoding="utf-8")
-    assert 'id="acceptanceTwin"' in html
-    assert "renderTwin(data.digital_twin)" in script
-    assert "Ekstrapolacja trendu pomiarów" in script
-    assert "acceptance-twin-grid" in script
-    assert ".acceptance-twin" in css
-    assert "heuristic_not_probability" not in script
 
 
 def test_unified_intelligence_renders_digital_twin_trends():
@@ -192,9 +154,25 @@ def test_comfort_banner_never_reports_all_clear_when_zones_have_no_assessment():
     assert "Żadna strefa nie jest teraz poniżej nastawy." not in script
 
 
+def test_diagnostics_has_no_duplicate_or_unreachable_cards():
+    """The acceptance card (10 of 12 gates were manual and could not be confirmed in the UI,
+    and its text was English) and the observational-assessment card (the same data as the
+    Health Score) were removed; the one remaining Digital Twin view is the intelligence card."""
+    html = (ROOT / "index.html").read_text(encoding="utf-8")
+    css = (ROOT / "assets/css/components.css").read_text(encoding="utf-8")
+    for removed in ('id="acceptanceCard"', 'aria-labelledby="shadowTitle"',
+                    "acceptance-panel.js", "shadow-panel.js"):
+        assert removed not in html, removed
+    assert not (ROOT / "assets/js/acceptance-panel.js").exists()
+    assert not (ROOT / "assets/js/shadow-panel.js").exists()
+    assert ".acceptance-" not in css
+    assert 'aria-labelledby="intelligenceTitle"' in html and 'id="diagnosticsHistoryTitle"' in html
+    intelligence = (ROOT / "assets/js/intelligence-panel.js").read_text(encoding="utf-8")
+    assert "Digital Twin" in intelligence
+
+
 def _run_all():
-    """Run every test_* function. Executed as a script (as CI does), a bare function named
-    test_* is never called, so these regressions used to protect nothing."""
+    """Run every test_* function: executed as a script, a bare `def test_*` never ran before."""
     tests = [(name, fn) for name, fn in globals().items() if name.startswith("test_") and callable(fn)]
     failures = []
     for name, fn in tests:
