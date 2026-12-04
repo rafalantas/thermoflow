@@ -446,3 +446,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   #fuelCard .fuel-chart-panel{overflow:hidden}
   #fuelCard #fuelDailyChart{max-width:100%}
 }
+
+/* Overview header: connection badge and data-freshness badge side by side. */
+.overview-badges{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-self:flex-start}
+@media(max-width:760px){.overview-badges{justify-content:flex-start}}
