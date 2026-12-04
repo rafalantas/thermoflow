@@ -38,9 +38,13 @@ TS_CHANNEL_FUEL = os.getenv("THINGSPEAK_FUEL_CHANNEL_ID", "").strip()
 TS_READ_KEY_FUEL = os.getenv("THINGSPEAK_FUEL_READ_KEY", "").strip()
 TS_WRITE_KEY_FUEL = os.getenv("THINGSPEAK_FUEL_WRITE_KEY", "").strip()
 
-# Domyślna lokalizacja: Hajnówka, Podlaskie; env może ją nadpisać.
-FUEL_LAT = os.getenv("FUEL_LAT", "").strip() or "52.74"
-FUEL_LON = os.getenv("FUEL_LON", "").strip() or "23.58"
+# Lokalizacja domu pochodzi wyłącznie ze zmiennych środowiskowych: to repozytorium jest
+# publiczne, więc nie ma tu żadnych domyślnych współrzędnych ani nazwy miejscowości.
+# Bez FUEL_LAT/FUEL_LON funkcje pogodowe są wyłączone (łagodnie, bez błędów).
+FUEL_LAT = os.getenv("FUEL_LAT", "").strip()
+FUEL_LON = os.getenv("FUEL_LON", "").strip()
+# Etykieta pokazywana w panelu planowania; ustaw FUEL_LOCATION_NAME, jeśli chcesz nazwę.
+FUEL_LOCATION_NAME = os.getenv("FUEL_LOCATION_NAME", "").strip() or "Lokalizacja domu"
 OM_ARCHIVE = "https://archive-api.open-meteo.com/v1/archive"
 OM_FORECAST = "https://api.open-meteo.com/v1/forecast"
 

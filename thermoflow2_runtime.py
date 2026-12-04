@@ -80,7 +80,7 @@ from fuel_config import (
     TZ, API_TOKEN, TS_API, _csv_env, TS_CHANNEL_TEMPS, TS_READ_KEY_TEMPS,
     TS_CHANNEL_VALVE, TS_READ_KEY_VALVE, TS_CHANNEL_FIRE, TS_READ_KEY_FIRE, FIELD_COUNTER, FIELD_OUTDOOR,
     FIELD_POWER, TS_DATA_START, TS_CHANNEL_FUEL, TS_READ_KEY_FUEL,
-    TS_WRITE_KEY_FUEL, FUEL_LAT, FUEL_LON, OM_ARCHIVE, OM_FORECAST,
+    TS_WRITE_KEY_FUEL, FUEL_LAT, FUEL_LON, FUEL_LOCATION_NAME, OM_ARCHIVE, OM_FORECAST,
     HDD_BASE, _parse_hdd_base_fixed, HDD_BASE_FIXED, MODEL_BASES,
     MIN_MODEL_PERIODS, OFFSET_MIN_DAYS, OFFSET_CACHE_SECONDS,
     OFFSET_FREEZE_DAYS, OFFSET_RECALC_SECONDS, FORECAST_CACHE_SECONDS,
@@ -934,6 +934,9 @@ def _planning_forecast(model: dict | None, daily_model: dict | None,
                        forecast: list, now: datetime, known_temps: dict) -> dict:
     if not model:
         return {"status": "unavailable", "message": "Za mało danych z dosypek do prognozy"}
+    if not (FUEL_LAT and FUEL_LON):
+        return {"status": "unavailable",
+                "message": "Brak współrzędnych lokalizacji (ustaw FUEL_LAT i FUEL_LON)"}
     try:
         climate = _climate_monthly(now.date())
     except FuelError as exc:
@@ -952,7 +955,7 @@ def _planning_forecast(model: dict | None, daily_model: dict | None,
     return _planning_forecast_impl(
         model, daily_model, forecast, now, season_temps, climate, _weather, _om_offset,
         _predict_daily, _predict_kg_per_day, _lagged_temperature,
-        "Hajnówka, Podlaskie", FUEL_LAT, FUEL_LON, CLIMATE_YEARS,
+        FUEL_LOCATION_NAME, FUEL_LAT, FUEL_LON, CLIMATE_YEARS,
     )
 
 

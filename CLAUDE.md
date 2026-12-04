@@ -25,6 +25,7 @@ budowany przez GitHub Actions do GHCR i wdrażany stackiem w Portainerze.
   a poller API nigdy sam nie tworzy bazy ani nie uruchamia migracji.
 - **Sekrety nigdy w repo.** Tokeny i klucze ThingSpeak tylko jako zmienne stacka w Portainerze,
   w `docker-compose.yml` wyłącznie `${ZMIENNA:-}`. Przed każdym commitem sprawdź diff pod kątem kluczy.
+- **Repozytorium i część API są publiczne.** Żadnych współrzędnych domu, nazwy miejscowości ani adresów w kodzie (lokalizacja tylko ze zmiennych `FUEL_LAT`/`FUEL_LON`/`FUEL_LOCATION_NAME`). Endpointy spoza listy chronionej w `docs/CLOUDFLARE-ACCESS.md` (m.in. `/api/fuel/*`) nie mogą zwracać lokalizacji; pilnuje tego `tests/test_public_payload_privacy.py`.
 - **eModul tylko do odczytu.** Żadnych zapisów do menu sterownika z kodu.
 - **Teksty dla użytkownika po polsku**, liczby w formacie polskim (przecinek dziesiętny).
 - **Open-Meteo to uzupełnienie.** Błąd Open-Meteo nie może zepsuć endpointu. Wartości z prognozy

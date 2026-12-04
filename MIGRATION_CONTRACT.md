@@ -101,7 +101,8 @@ Secrets must remain in environment variables or secret files and must never be c
 | `THINGSPEAK_FUEL_CHANNEL_ID` | Separate refill channel |
 | `THINGSPEAK_FUEL_WRITE_KEY` / `THINGSPEAK_FUEL_READ_KEY` | Refill channel credentials |
 | `FUEL_API_TOKEN` | Token for refill POST/DELETE |
-| `FUEL_LAT` / `FUEL_LON` | Open-Meteo coordinates; module defaults to 52.74, 23.58 |
+| `FUEL_LAT` / `FUEL_LON` | Open-Meteo coordinates; no default (public repository), weather features are off without them |
+| `FUEL_LOCATION_NAME` | Public display label for the planning panel; defaults to a neutral text |
 | `FUEL_COUNTER_EPOCH` | Counter calibration regime boundary; default in code is 2026-11-13 18:27 Europe/Warsaw |
 | `FUEL_HDD_BASE_FIXED` | Fixed HDD base; blank/off/auto/none/false/0 means automatic; accepted numeric range 8–22 °C |
 | `HDD_BASE` | Fallback HDD base, default 14 °C |

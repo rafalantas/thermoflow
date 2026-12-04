@@ -22,8 +22,8 @@ class ClimateProviderTests(unittest.TestCase):
         deps = {
             "today": date(2026, 11, 20),
             "years": 5,
-            "latitude": 52.74,
-            "longitude": 23.58,
+            "latitude": 52.2,
+            "longitude": 21.0,
             "timezone": "Europe/Warsaw",
             "archive_url": "https://archive.example",
             "cache": cache,

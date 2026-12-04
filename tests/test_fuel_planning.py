@@ -7,6 +7,11 @@ import fuel
 
 class FuelPlanningTests(unittest.TestCase):
     def setUp(self):
+        # Planning needs a configured location; the repository ships no default.
+        for name, value in (("FUEL_LAT", "52.2"), ("FUEL_LON", "21.0")):
+            patcher = patch.object(fuel, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.now = datetime(2026, 11, 19, 12, 0, tzinfo=fuel.TZ)
         self.model = {"base_kg_per_day": 2.0, "kg_per_hdd": 0.5, "balance_temp": 15.0}
         self.climate = {
@@ -21,7 +26,8 @@ class FuelPlanningTests(unittest.TestCase):
              patch.object(fuel, "_om_offset", return_value={"offset": 0.0}):
             result = fuel._planning_forecast(self.model, None, self.forecast, self.now, {})
         self.assertEqual(result["status"], "ready")
-        self.assertEqual(result["location"], "Hajnówka, Podlaskie")
+        self.assertEqual(result["location"], "Lokalizacja domu")
+        self.assertNotIn("coordinates", result)           # the payload is public
         self.assertEqual(result["today"]["days"], 1)
         self.assertEqual(result["week"]["days"], 7)
         self.assertEqual(result["month"]["days"], 30)
