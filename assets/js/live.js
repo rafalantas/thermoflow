@@ -15,7 +15,7 @@ function showValveTooltip(event){const tooltip=$('valve4Tooltip');tooltip.hidden
 function showValveTooltipOnFocus(){const rect=$('valve4Svg').getBoundingClientRect();$('valve4Tooltip').hidden=false;positionValveTooltip(rect.right,rect.top+rect.height/2);}
 function hideValveTooltip(){ $('valve4Tooltip').hidden=true;}
 function formatFuelDuration(totalHours){if(totalHours==null||!Number.isFinite(Number(totalHours)))return null;const hours=Math.floor(Number(totalHours)),days=Math.floor(hours/24),remainingHours=hours%24;const parts=[];if(days)parts.push(`${days} ${days===1?'dzień':'dni'}`);if(remainingHours||!days)parts.push(`${remainingHours} godz.`);return parts.join(' ');}
-function formatFuelEta(totalHours){if(totalHours==null||!Number.isFinite(Number(totalHours)))return null;const eta=new Date(Math.round((Date.now()+Number(totalHours)*3600000)/3600000)*3600000);const date=eta.toLocaleDateString('pl-PL',{weekday:'long',day:'numeric',month:'long'}),time=eta.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});return `do ${date}, ok. ${time}`;}
+function formatFuelEta(totalHours){if(totalHours==null||!Number.isFinite(Number(totalHours)))return null;const eta=new Date(Math.round((Date.now()+Number(totalHours)*3600000)/3600000)*3600000);const weekdayGenitive=['niedzieli','poniedziałku','wtorku','środy','czwartku','piątku','soboty'][eta.getDay()],date=weekdayGenitive+', '+eta.toLocaleDateString('pl-PL',{day:'numeric',month:'long'}),time=eta.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});return `do ${date}, ok. ${time}`;}
 
 // The controller's own remaining-fuel countdown is consistently optimistic (it underestimates
 // consumption), so it is labelled as such and shown next to the refill-calibrated model.
