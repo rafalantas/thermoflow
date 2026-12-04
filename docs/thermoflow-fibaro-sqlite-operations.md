@@ -58,3 +58,37 @@ observed UTC days, changed snapshot transitions, collection run outcomes and
 snapshot freshness. It does not infer expected event frequency or mark a quiet
 event-driven period as missing data. Existing model data-quality gates remain
 authoritative for shadow evaluation.
+
+## Compressed snapshot storage
+
+Fibaro snapshots were the fastest growing table (about 37 KB per snapshot, roughly
+7.5 MB per day, about 2.7 GB per year). They compress about 18 times (measured on
+production data: 58.3 MB to 3.2 MB, no round-trip mismatch in 1,559 snapshots).
+
+- New snapshots are stored as zlib-compressed UTF-8 JSON in the existing
+  `fibaro_snapshots.payload_json` column (a BLOB in a TEXT-affinity column). No
+  schema migration is needed. The content hash (`payload_sha256`), deduplication
+  and the A to B to A transition rule are unchanged.
+- All readers (`read_latest_snapshot`, `read_snapshots`, the dataset curation) go
+  through `thermoflow_payload_codec.decode_payload`, which accepts both the new
+  compressed form and legacy plain JSON text, so old and new rows can coexist.
+- Rows written before this change are converted by an explicit, idempotent command
+  (dry run by default):
+
+```sh
+docker exec thermoflow-dashboard-api python -m thermoflow_snapshot_compaction \
+  /var/lib/thermoflow/thermoflow.sqlite3            # dry run, changes nothing
+docker exec thermoflow-dashboard-api python -m thermoflow_snapshot_compaction \
+  /var/lib/thermoflow/thermoflow.sqlite3 --apply    # backup, then convert
+```
+
+`--apply` first writes a verified backup
+(`backups/thermoflow-before-snapshot-compaction-*.sqlite3`), then converts in short
+batches. Every row must decompress to byte-identical JSON before it is updated,
+rows that are already compressed are skipped, and an interrupted run can simply be
+repeated. Raw evidence is never deleted, only re-encoded.
+
+Freed pages are reused by later inserts, so growth effectively stops; the file
+itself shrinks only after an offline `VACUUM`, which no ThermoFlow component runs.
+The previous image cannot read compressed rows, so do not roll the API image back
+to a version before this change after new snapshots have been written.

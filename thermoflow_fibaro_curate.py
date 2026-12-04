@@ -18,6 +18,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from thermoflow_payload_codec import decode_payload
 from thermoflow_store import DEFAULT_DB_PATH, SQLiteStore
 
 FEATURE_SET = "fibaro_heating_event_v3"
@@ -131,7 +132,7 @@ def _load_snapshots(db):
     snapshots = []
     for row in rows:
         try:
-            payload = json.loads(row["payload_json"])
+            payload = decode_payload(row["payload_json"])
         except (TypeError, ValueError):
             continue
         head_index, zone_index = _snapshot_index(payload)
