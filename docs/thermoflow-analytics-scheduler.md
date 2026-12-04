@@ -71,3 +71,33 @@ and the existing Fibaro offline shadow artifacts. It does not populate
 and reconciliation with the existing Open-Meteo and ThingSpeak providers.
 The existing fuel estimates and dashboard behavior are not changed by this
 scheduler.
+
+## Burner model auto-refresh
+
+Each scheduler cycle first runs `thermoflow_burner_refresh`, independently of the
+Fibaro evidence. It rebuilds the observed FIRE cycles from the `thingspeak:fire`
+samples already mirrored in `telemetry_samples` (last 30 days, **no network
+access**), evaluates the burner cycle-duration model on the untouched holdout,
+and registers it in SQLite (`model_versions` and related tables) only when:
+
+1. the existing gates pass (at least 20 training and 5 holdout cycles, candidate
+   beats both the training-median and previous-cycle baselines), **and**
+2. the candidate's holdout MAE is at least `THERMOFLOW_BURNER_MIN_GAIN`
+   (default 15 %) better than the best baseline.
+
+The live runtime loads the newest registered model from SQLite
+(`loaded_sqlite`), so no model file or mounted path is needed; the model is
+withdrawn automatically when it is older than 30 days. A due attempt happens at
+most once per 24 hours. Every attempt is recorded in
+`collector_state.burner_model_refresh` (`status`, `reason`, `relative_gain`,
+cycle counts), so rejection and collecting states are inspectable:
+
+```sql
+SELECT metadata_json FROM collector_state WHERE collector_name='burner_model_refresh';
+```
+
+Run once by hand (ignoring the daily interval):
+`python -m thermoflow_burner_refresh /var/lib/thermoflow/thermoflow.sqlite3 --force`.
+Disable with `THERMOFLOW_BURNER_REFRESH_ENABLED=false`. The model is advisory and
+shadow-only; promotion remains a manual decision. Fuel ML is not refreshed
+automatically because it requires physically verified refill IDs.
