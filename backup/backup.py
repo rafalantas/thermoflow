@@ -26,6 +26,22 @@ OFFSITE_MINUTE = int(os.getenv("OFFSITE_MINUTE", "30"))
 RESTIC_REPOSITORY = os.environ.get("RESTIC_REPOSITORY", "")
 RESTIC_TIMEOUT_SECONDS = int(os.getenv("RESTIC_TIMEOUT_SECONDS", "3600"))
 ALERT_WEBHOOK_URL = os.getenv("ALERT_WEBHOOK_URL", "")
+FRESHNESS_ALERTS = os.getenv("FRESHNESS_ALERTS", "true").strip().lower() not in {"0", "false", "no", "off"}
+FRESHNESS_INTERVAL_SECONDS = int(os.getenv("FRESHNESS_INTERVAL_SECONDS", "300"))
+FRESHNESS_REMINDER_SECONDS = int(os.getenv("FRESHNESS_REMINDER_SECONDS", str(6 * 3600)))
+# Same table as thermoflow_freshness.SOURCES (a unit test keeps them identical):
+# (name, kind, key, max_age_seconds, scope). The backup service watches independently,
+# so a stalled API or collector is still noticed.
+FRESHNESS_SOURCES = (
+    ("emodul", "telemetry", "emodul", 10 * 60, "api"),
+    ("thingspeak_temperatures_power", "telemetry", "thingspeak:temperatures_power", 20 * 60, "thingspeak"),
+    ("thingspeak_valve_pumps_fuel", "telemetry", "thingspeak:valve_pumps_fuel", 20 * 60, "thingspeak"),
+    ("thingspeak_fire", "telemetry", "thingspeak:fire", 20 * 60, "thingspeak"),
+    ("fibaro_snapshot", "state", "fibaro_hc3_snapshot", 30 * 60, "fibaro"),
+    ("fibaro_history", "state", "fibaro_hc3_history", 30 * 60, "fibaro"),
+    ("emodul_alarms", "state", "emodul_alarms", 60 * 60, "api"),
+    ("weather_observations", "state", "weather_observations", 12 * 60 * 60, "api"),
+)
 STATUS_FILE = SOURCE_DB.parent / ".thermoflow-backup-status.json"
 TZ = ZoneInfo(TIMEZONE)
 
@@ -76,12 +92,12 @@ def update_status(**updates) -> None:
         log.exception("Could not publish backup status for dashboard")
 
 
-def alert(message: str) -> None:
+def alert(message: str, prefix: str = "ThermoFLOW backup") -> None:
     """Send a best-effort Discord-compatible webhook notification."""
     if not ALERT_WEBHOOK_URL:
         return
     try:
-        payload = json.dumps({"content": f"ThermoFLOW backup: {message[:1500]}"}).encode()
+        payload = json.dumps({"content": f"{prefix}: {message[:1500]}"}).encode()
         request = Request(
             ALERT_WEBHOOK_URL,
             data=payload,
@@ -93,6 +109,70 @@ def alert(message: str) -> None:
                 raise RuntimeError(f"webhook returned HTTP {response.status}")
     except Exception:
         log.exception("Could not send backup alert webhook")
+
+
+def stale_sources(db_path: Path, now_ts: float) -> dict[str, tuple[int | None, int]]:
+    """Return {name: (age_seconds, max_age_seconds)} for every stale source.
+
+    A source with no row yet is unknown, not stale (a fresh install or a pending
+    migration must not alert). An unreadable database is reported as stale.
+    """
+    if not db_path.is_file():
+        return {"database": (None, 0)}
+    try:
+        db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
+    except sqlite3.Error:
+        return {"database": (None, 0)}
+    stale: dict[str, tuple[int | None, int]] = {}
+    try:
+        for name, kind, key, max_age, _scope in FRESHNESS_SOURCES:
+            try:
+                if kind == "telemetry":
+                    row = db.execute("SELECT MAX(observed_at) FROM telemetry_samples WHERE source=?", (key,)).fetchone()
+                else:
+                    row = db.execute("SELECT updated_at FROM collector_state WHERE collector_name=?", (key,)).fetchone()
+            except sqlite3.OperationalError as error:
+                if "no such table" not in str(error):
+                    raise               # not readable: handled as an unreadable database below
+                continue                # table not there yet (migration pending)
+            if not row or row[0] is None:
+                continue
+            age = max(0, int(now_ts - int(row[0])))
+            if age > max_age:
+                stale[name] = (age, max_age)
+    except sqlite3.Error:
+        return {"database": (None, 0)}
+    finally:
+        db.close()
+    return stale
+
+
+class FreshnessWatcher:
+    """Notify when a source goes stale or recovers; remind rarely, never spam."""
+
+    def __init__(self, notify, reminder_seconds: int = FRESHNESS_REMINDER_SECONDS):
+        self.notify = notify
+        self.reminder_seconds = reminder_seconds
+        self.alerted: dict[str, float] = {}
+
+    @staticmethod
+    def _minutes(seconds: int | None) -> str:
+        return "brak danych" if seconds is None else f"{seconds // 60} min"
+
+    def step(self, stale: dict[str, tuple[int | None, int]], now_ts: float) -> list[str]:
+        sent = []
+        for name, (age, limit) in sorted(stale.items()):
+            last = self.alerted.get(name)
+            if last is None or now_ts - last >= self.reminder_seconds:
+                again = " (przypomnienie)" if last is not None else ""
+                sent.append(f"{name}: brak nowych danych od {self._minutes(age)} (limit {limit // 60} min){again}")
+                self.alerted[name] = now_ts
+        for name in sorted(set(self.alerted) - set(stale)):
+            sent.append(f"{name}: dane znowu napływają")
+            del self.alerted[name]
+        for message in sent:
+            self.notify(message)
+        return sent
 
 
 def make_snapshot() -> Path:
@@ -269,9 +349,18 @@ def main() -> None:
     else:
         offsite_due = now() + timedelta(minutes=5)
 
+    watcher = FreshnessWatcher(lambda message: alert(message, prefix="ThermoFLOW dane"))
+    freshness_due = time.time() + FRESHNESS_INTERVAL_SECONDS
     hourly_due = next_hourly(now())
     while True:
         current = now()
+        if FRESHNESS_ALERTS and time.time() >= freshness_due:
+            try:
+                watcher.step(stale_sources(SOURCE_DB, time.time()), time.time())
+            except Exception:
+                log.exception("Freshness check failed")     # never disturb the backups
+            freshness_due = time.time() + FRESHNESS_INTERVAL_SECONDS
+
         if current >= hourly_due:
             if run_guarded("Hourly SQLite snapshot", create_local):
                 hourly_due = next_hourly(now())

@@ -20,6 +20,7 @@ from thermoflow_unified_runtime import PATH as INTELLIGENCE_PATH, REFRESH_SECOND
 from thermoflow_live_ml import LiveMLRuntime
 from thermoflow_emodul_store import persist_emodul_snapshot
 from thermoflow_emodul_alarms import sync_emodul_alarms_safe
+from thermoflow_freshness import evaluate as evaluate_freshness
 from thermoflow_weather_observations import http_json as _open_meteo_json, sync_weather_observations_safe
 from fuel_config import FUEL_LAT as _OBS_LAT, FUEL_LON as _OBS_LON, OM_ARCHIVE as _OBS_ARCHIVE, OM_FORECAST as _OBS_FORECAST
 from thermoflow_production_acceptance import PATH as ACCEPTANCE_PATH, build_acceptance_report
@@ -1897,6 +1898,13 @@ class Handler(BaseHTTPRequestHandler):
                 monitoring=evidence["monitoring"],
                 digital_twin=shadow.get("digital_twin"),
             ))
+            return
+        if path == "/api/health/data":
+            # Ages of the newest observation per source. 503 when any source is stale,
+            # so an uptime monitor can alert on it; read-only, no upstream calls.
+            report = evaluate_freshness(
+                os.getenv("THERMOFLOW_DB_PATH", "/var/lib/thermoflow/thermoflow.sqlite3"))
+            self._send_json(200 if report["status"] == "ok" else 503, report)
             return
         if path not in ("/api/status", "/api/health", "/api/modules", "/api/diagnostics", "/api/statistics", "/api/history", "/api/diagnostics/history"):
             self.send_error(404)

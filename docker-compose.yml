@@ -74,6 +74,13 @@ services:
           create_host_path: false
     expose:
       - "8000"
+    healthcheck:
+      # Unhealthy when the data this container is responsible for stopped arriving.
+      test: ["CMD", "python", "-m", "thermoflow_freshness", "/var/lib/thermoflow/thermoflow.sqlite3", "--scope", "api"]
+      interval: 5m
+      timeout: 20s
+      retries: 3
+      start_period: 10m
     restart: unless-stopped
 
   fibaro-collector:
@@ -109,6 +116,13 @@ services:
       - "14"
       - --interval-seconds
       - "300"
+    healthcheck:
+      # Unhealthy when the data this container is responsible for stopped arriving.
+      test: ["CMD", "python", "-m", "thermoflow_freshness", "/var/lib/thermoflow/thermoflow.sqlite3", "--scope", "fibaro"]
+      interval: 5m
+      timeout: 20s
+      retries: 3
+      start_period: 10m
     restart: unless-stopped
 
 
@@ -142,6 +156,13 @@ services:
       - -m
       - thermoflow_thingspeak_scheduler
       - /var/lib/thermoflow/thermoflow.sqlite3
+    healthcheck:
+      # Unhealthy when the data this container is responsible for stopped arriving.
+      test: ["CMD", "python", "-m", "thermoflow_freshness", "/var/lib/thermoflow/thermoflow.sqlite3", "--scope", "thingspeak"]
+      interval: 5m
+      timeout: 20s
+      retries: 3
+      start_period: 10m
     restart: unless-stopped
 
   cloudflared:
