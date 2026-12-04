@@ -146,6 +146,9 @@ class SQLiteStore:
                     db.rollback()
                     raise
 
+            # Refresh planner statistics for the indexes touched by migrations.
+            db.execute("PRAGMA optimize")
+
             latest = max(known_versions, default=0)
             return {
                 "ok": True,

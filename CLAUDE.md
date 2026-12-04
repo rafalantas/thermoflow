@@ -17,8 +17,12 @@ budowany przez GitHub Actions do GHCR i wdrażany stackiem w Portainerze.
 ## Zasady, których pilnujemy
 
 - **Tylko biblioteka standardowa Pythona.** Bez `requests`, Flaska i innych zależności.
-- **Brak zapisu na dysk Raspberry Pi.** Dane trwałe są w ThingSpeak, cache tylko w pamięci.
-  Pierwsze wywołanie po restarcie może być wolniejsze, to akceptujemy.
+- **Brak zapisu na kartę microSD Raspberry Pi.** Trwała lokalna baza SQLite
+  (`THERMOFLOW_DB_PATH`, WAL) leży na dysku SSD zamontowanym w `/mnt/thermoflow`; compose odmawia
+  startu, gdy montowania brakuje, zamiast tworzyć katalog na karcie. ThingSpeak pozostaje
+  źródłem prawdy dla pomiarów, a cache odpowiedzi API jest w pamięci. Schemat zmieniamy tylko
+  przez nową migrację w `db/migrations/` (zastosowanych plików się nie edytuje, jest checksum),
+  a poller API nigdy sam nie tworzy bazy ani nie uruchamia migracji.
 - **Sekrety nigdy w repo.** Tokeny i klucze ThingSpeak tylko jako zmienne stacka w Portainerze,
   w `docker-compose.yml` wyłącznie `${ZMIENNA:-}`. Przed każdym commitem sprawdź diff pod kątem kluczy.
 - **eModul tylko do odczytu.** Żadnych zapisów do menu sterownika z kodu.
