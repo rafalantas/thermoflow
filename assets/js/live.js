@@ -16,6 +16,22 @@ function showValveTooltipOnFocus(){const rect=$('valve4Svg').getBoundingClientRe
 function hideValveTooltip(){ $('valve4Tooltip').hidden=true;}
 function formatFuelDuration(totalHours){if(totalHours==null||!Number.isFinite(Number(totalHours)))return null;const hours=Math.floor(Number(totalHours)),days=Math.floor(hours/24),remainingHours=hours%24;const parts=[];if(days)parts.push(`${days} ${days===1?'dzień':'dni'}`);if(remainingHours||!days)parts.push(`${remainingHours} godz.`);return parts.join(' ');}
 function formatFuelEta(totalHours){if(totalHours==null||!Number.isFinite(Number(totalHours)))return null;const eta=new Date(Math.round((Date.now()+Number(totalHours)*3600000)/3600000)*3600000);const date=eta.toLocaleDateString('pl-PL',{weekday:'long',day:'numeric',month:'long'}),time=eta.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});return `do ${date}, ok. ${time}`;}
+
+// The controller's own remaining-fuel countdown is consistently optimistic (it underestimates
+// consumption), so it is labelled as such and shown next to the refill-calibrated model.
+let lastControllerFuel=null,lastFuelSummary=null;
+function renderFuelTileMeta(){
+  const el=$('tileFuelMeta');if(!el)return;
+  const fuel=lastControllerFuel||{},duration=formatFuelDuration(fuel.hours),eta=formatFuelEta(fuel.hours);
+  const lines=[duration&&eta?`wg sterownika (zwykle optymistyczny) · ${eta} · ${duration}`:'zapas paliwa wg sterownika'];
+  const hopper=lastFuelSummary?.hopper;
+  if(hopper&&hopper.remaining_kg!=null&&hopper.days_to_reserve!=null){
+    lines.push(`model z dosypek: ≈ ${Math.round(Number(hopper.remaining_kg))} kg · ok. ${Number(hopper.days_to_reserve).toLocaleString('pl-PL',{maximumFractionDigits:1})} dni do rezerwy`);
+  }
+  el.replaceChildren(...lines.flatMap((text,index)=>index?[document.createElement('br'),document.createTextNode(text)]:[document.createTextNode(text)]));
+}
+// Take the summary from the event itself: overview.js is loaded later and publishes its global copy from its own listener, so that copy is not yet available here.
+window.addEventListener('thermoflow:fuel',event=>{lastFuelSummary=event.detail||null;renderFuelTileMeta();});
 function applyLive(payload){showConnection(payload);if(!payload.connected||!payload.data)return;const d=payload.data,t=d.temperatures||{},p=d.pumps||{},v=d.valve||{},fuel=d.fuel||{},out=d.outputs||{},fan=d.fan||{},setpoints=d.setpoints||{};
   const statusText=(d.status_tiles||[]).map(item=>[item.header,item.status].filter(Boolean).join(' ')).join(' ').toLocaleLowerCase('pl-PL').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/c\.?\s*w\.?\s*u\.?/g,'cwu');const roomReady=statusText.includes('pokoj dogrzany');const dhwReady=statusText.includes('cwu dogrzane');
   const co=temp(t.co),dhw=temp(t.dhw),rad=temp(v.current),ret=temp(v.return),h=d.hysteresis||{};const controllerState=String(d.controller_status||'').toLocaleLowerCase('pl-PL').normalize('NFD').replace(/[\u0300-\u036f]/g,'');const controllerWorking=/rozpal|praca|wygasza/.test(controllerState);const controllerIdle=/czuwanie|opoznienie/.test(controllerState);const boilerWorking=d.fire===true||(d.fire==null&&(controllerWorking||(!controllerIdle&&(out.feeder===true||fan.running===true))));setBoilerWorking(boilerWorking);
@@ -31,7 +47,7 @@ function applyLive(payload){showConnection(payload);if(!payload.connected||!payl
   const fanPercent=fan.percent??fan.gear;setTile('tileFan',fanPercent!=null?`${fanPercent}%`:fan.rpm!=null?`${fan.rpm} obr./min`:fan.running==null?'Brak odczytu':fan.running?'Pracuje':'Wyłączony');$('tileFanMeta').textContent=fanPercent!=null?'moc pracy wentylatora':fan.rpm!=null?'obroty wentylatora':'sterownik nie udostępnia mocy wentylatora';
   const boilerPower=Number(d.boiler_power_kw),boilerPowerAt=statDate(d.boiler_power_at);setTile('tileBoilerPower',d.boiler_power_kw==null||!Number.isFinite(boilerPower)?'Brak odczytu':`${boilerPower.toLocaleString('pl-PL',{minimumFractionDigits:1,maximumFractionDigits:1})} kW`);$('tileBoilerPowerMeta').textContent=boilerPowerAt?`odczyt eModul · ${boilerPowerAt.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})}`:'odczyt z eModul';
   setTile('tileValve',v.current==null?'Brak odczytu':temp(v.current));const valveMeta=[`zadana ${temp(v.set)}`,`otwarcie ${v.opening==null?'—':v.opening+'%'}`,`powrót ${temp(v.return)}`,`histereza ${temp(h.valve)}`];if(v.set_correction!=null&&Number(v.set_correction)!==0)valveMeta.push(`bieżąca korekta ${Number(v.set_correction)>0?'+':''}${Number(v.set_correction).toFixed(0)}°C`);$('tileValveMeta').textContent=valveMeta.join(' · ');
-  setTile('tileFuel',fuel.percent==null?'Brak odczytu':`${fuel.percent}%`);const fuelDuration=formatFuelDuration(fuel.hours),fuelEta=formatFuelEta(fuel.hours);$('tileFuelMeta').textContent=fuelDuration&&fuelEta?`szacowany zapas · ${fuelEta} · ${fuelDuration}`:'zapas paliwa';
+  setTile('tileFuel',fuel.percent==null?'Brak odczytu':`${fuel.percent}%`);lastControllerFuel=fuel;renderFuelTileMeta();
   setTile('tileDisinfection',d.disinfection?.active?'Aktywna':d.disinfection?.active===false?'Nieaktywna':'Brak odczytu');setTile('tileMode',d.mode||'Brak odczytu');setTile('tileControllerState',d.controller_status||'Brak odczytu');
   setTile('tileController',`${payload.controller?.company||'TECH'} · ${payload.controller?.version||payload.controller?.name||'sterownik'}`);$('tileVersion').textContent=d.software?`${d.software.controller||''} · moduł ${d.software.module_version||'—'} · wersja ${d.software.version||'—'}`:payload.controller?.version||'';
   $('tileCoMeta').textContent=`zadana ${temp(setpoints.co)} · histereza ${temp(h.boiler)}`;$('tileDhwMeta').textContent=`zadana ${temp(setpoints.dhw)} · histereza ${temp(h.dhw)}`;
