@@ -10,6 +10,7 @@ import json
 import math
 import time
 
+from thermoflow_payload_codec import decode_payload, encode_payload
 from thermoflow_store import SQLiteStore
 
 MAX_WINDOW_SECONDS = 7 * 24 * 60 * 60
@@ -294,7 +295,7 @@ class FibaroHistoryCollector:
                 cursor = db.execute(
                     "INSERT INTO fibaro_snapshots(captured_at,payload_json,payload_sha256) "
                     "VALUES(?,?,?)",
-                    (stamp, payload, digest),
+                    (stamp, encode_payload(payload), digest),
                 )
                 snapshot_id = int(cursor.lastrowid)
                 status = "inserted"
@@ -365,7 +366,7 @@ class FibaroHistoryCollector:
             "id": int(row["id"]),
             "captured_at": int(row["captured_at"]),
             "last_observed_at": int(state["updated_at"]) if state else int(row["captured_at"]),
-            "payload": json.loads(row["payload_json"]),
+            "payload": decode_payload(row["payload_json"]),
             "payload_sha256": row["payload_sha256"],
         }
 
@@ -398,7 +399,7 @@ class FibaroHistoryCollector:
         return [{
             "id": int(row["id"]),
             "captured_at": int(row["captured_at"]),
-            "payload": json.loads(row["payload_json"]),
+            "payload": decode_payload(row["payload_json"]),
             "payload_sha256": row["payload_sha256"],
         } for row in rows[:limit]]
 
