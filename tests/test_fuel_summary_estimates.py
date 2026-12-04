@@ -89,11 +89,58 @@ class SummaryEstimateTests(unittest.TestCase):
         self.assertEqual(hopper["days_to_reserve"], 3.4)
         self.assertEqual(hopper["days_source"], "prognoza pogody i model domu")
 
+    def test_range_from_disagreeing_usage_estimates(self):
+        # licznik 10 kg, palnik 7 kg: zapas 90 albo 93 kg, tempo 5 kg/dobę
+        _last, hopper = self.hopper()
+        self.assertEqual(hopper["days_to_reserve"], 15.0)
+        self.assertEqual(hopper["days_to_reserve_range"], [15.0, 15.6])
+        self.assertEqual(hopper["days_range_basis"], "rozbieżność oszacowań zużycia od dosypki")
+
+    def test_range_from_daily_model_error_when_estimates_agree(self):
+        _last, hopper = self.hopper(
+            period_inputs=lambda *_: (3, 10, True, False, None),
+            daily_model={"rmse_loo_kg_per_day": 1.0},
+        )
+        low, high = hopper["days_to_reserve_range"]
+        self.assertAlmostEqual(low, 12.5, places=1)    # tempo +20%
+        self.assertAlmostEqual(high, 18.8, places=1)   # tempo -20%
+        self.assertEqual(hopper["days_range_basis"], "błąd modelu dobowego")
+
+    def test_no_range_without_a_real_source_of_uncertainty(self):
+        _last, hopper = self.hopper(period_inputs=lambda *_: (3, 10, True, False, None))
+        self.assertIsNone(hopper["days_to_reserve_range"])
+        self.assertIsNone(hopper["days_range_basis"])
+        self.assertEqual(hopper["days_to_reserve"], 15.0)
+
+    def test_range_follows_the_forecast_path_and_contains_the_central_value(self):
+        _last, hopper = self.hopper(
+            model={"base_kg_per_day": 1, "kg_per_hdd": 1}, forecast=[("2026-11-21", 4)],
+            days_until=lambda kg, *_: round(kg / 5, 1),
+            daily_model={"rmse_loo_kg_per_day": 0.5},
+        )
+        low, high = hopper["days_to_reserve_range"]
+        self.assertEqual(hopper["days_source"], "prognoza pogody i model domu")
+        self.assertLess(low, hopper["days_to_reserve"])
+        self.assertGreater(high, hopper["days_to_reserve"])
+        self.assertEqual(hopper["days_range_basis"],
+                         "rozbieżność oszacowań zużycia od dosypki i błąd modelu dobowego")
+
+    def test_rate_error_is_capped_and_never_inverts_the_range(self):
+        _last, hopper = self.hopper(
+            period_inputs=lambda *_: (3, 10, True, False, None),
+            daily_model={"rmse_loo_kg_per_day": 50.0},    # absurdnie duży błąd
+        )
+        low, high = hopper["days_to_reserve_range"]
+        self.assertLessEqual(low, hopper["days_to_reserve"])
+        self.assertLessEqual(hopper["days_to_reserve"], high)
+        self.assertAlmostEqual(high, 75 / 0.5 / 5, places=1)   # skala ograniczona do 50%
+
     def test_hopper_below_reserve_and_no_refills(self):
         _last, hopper = self.hopper(
             select_estimate=lambda **_kw: (90, "model"),
         )
         self.assertTrue(hopper["below_reserve"])
+        self.assertIsNone(hopper["days_to_reserve_range"])   # zużycie spoza oszacowań: bez przedziału
         self.assertEqual(hopper["remaining_percent"], 10)
         self.assertEqual(build_last_refill_and_hopper(
             datetime.now(timezone.utc), [], {}, {}, None, [], None, [], None, {},
