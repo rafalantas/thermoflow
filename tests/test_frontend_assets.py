@@ -182,3 +182,11 @@ def _run_all():
 
 if __name__ == "__main__":
     _run_all()
+
+
+def test_fuel_planning_shows_season_end_date_and_basis():
+    # Użytkownik ma widzieć, do kiedy liczone jest "Do końca sezonu" i skąd ta data.
+    script = (ROOT / "assets/js/fuel-panel.js").read_text(encoding="utf-8")
+    assert "p.season_detection" in script
+    assert "Koniec sezonu:" in script
+    assert "calendar_fallback" in script and "climate_normals" in script

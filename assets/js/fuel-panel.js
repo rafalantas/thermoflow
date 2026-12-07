@@ -65,7 +65,13 @@
     const p=summaryData?.planning||{};
     if(p.status!=='ready'){el.innerHTML='<div class="fuel-empty">'+esc(p.message||'Oczekiwanie na dane pogodowe i model domu')+'</div>';return;}
     const periods=[['Dziś',p.today],['7 dni',p.week],['30 dni',p.month],['Do końca sezonu',p.season]];
-    el.innerHTML='<div class="fuel-planning-grid">'+periods.map(([label,v])=>'<div class="fuel-planning-card"><span>'+label+'</span><strong>'+n(v.kg,0)+' kg</strong><small>≈ '+v.bags_15kg+' worków po 15 kg</small><small>'+n(v.average_kg_day,1)+' kg/dobę</small></div>').join('')+'</div><p class="fuel-detail-footnote">'+esc(p.location)+' · '+esc(p.weather)+' · '+esc(p.note)+'</p>';
+    const sd=p.season_detection||{};
+    const longDate=iso=>iso?new Date(iso+'T12:00:00').toLocaleDateString('pl-PL',{day:'numeric',month:'long',year:'numeric'}):null;
+    const seasonEnd=longDate(p.season?.to||sd.end);
+    const seasonBasis=sd.method==='calendar_fallback'?'stała data awaryjna (30 kwietnia)':(sd.method==='climate_normals'?'wyliczony ze średnich miesięcznych z 5 lat':(sd.method==='temperature_history_and_climate'?'wyliczony z historii temperatur i średnich z 5 lat':null));
+    const card=([label,v])=>'<div class="fuel-planning-card"><span>'+label+'</span><strong>'+n(v.kg,0)+' kg</strong><small>≈ '+v.bags_15kg+' worków po 15 kg</small><small>'+n(v.average_kg_day,1)+' kg/dobę</small>'+(v===p.season&&seasonEnd?'<small>do '+esc(seasonEnd)+' · '+v.days+' dób</small>':'')+'</div>';
+    const seasonNote=seasonEnd&&seasonBasis?' · Koniec sezonu: '+esc(seasonEnd)+' ('+esc(seasonBasis)+')':'';
+    el.innerHTML='<div class="fuel-planning-grid">'+periods.map(card).join('')+'</div><p class="fuel-detail-footnote">'+esc(p.location)+' · '+esc(p.weather)+' · '+esc(p.note)+seasonNote+'</p>';
   }
   function renderForecast(){
     const el=$('fuelForecast');if(!el)return;
