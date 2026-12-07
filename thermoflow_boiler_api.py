@@ -15,6 +15,7 @@ from pathlib import Path
 
 import thermoflow_boiler_changes as changes
 import thermoflow_curve_advisor as curve
+import thermoflow_efficiency as efficiency
 from thermoflow_store import SQLiteStore
 
 PREFIX = "/api/thermoflow/v1/boiler/"
@@ -57,7 +58,8 @@ def _view(change):
     return item
 
 
-def handle(method, path, query, headers, body, *, database_path, token, now=None):
+def handle(method, path, query, headers, body, *, database_path, token, now=None,
+           fuel_daily=None, price_per_ton=None, kwh_per_kg=None):
     """Zwraca ``(status, payload)`` albo ``None``, gdy ścieżka nie należy do tego modułu."""
     if not path.startswith(PREFIX):
         return None
@@ -71,6 +73,15 @@ def handle(method, path, query, headers, body, *, database_path, token, now=None
         if method == "GET" and route == "regime":
             days = _int(_first(query, "days"), 14, 1, 60)
             return 200, changes.daily_overview(database_path, days=days, now=now)
+        if method == "GET" and route == "efficiency":
+            weeks = _int(_first(query, "weeks"), 8, 1, 26)
+            payload = fuel_daily() if fuel_daily else None
+            if not isinstance(payload, dict):
+                return 503, {"error": "Dane zużycia paliwa są chwilowo niedostępne"}
+            return 200, efficiency.weekly_blocks(
+                payload.get("days"), payload.get("model"), weeks=weeks,
+                today=datetime.fromtimestamp(now, changes._zone()).date(),
+                price_per_ton=price_per_ton, kwh_per_kg=kwh_per_kg)
         if method == "GET" and route == "curve":
             return 200, curve.advise(database_path, days=_int(_first(query, "days"), 30, 3, 120), now=now)
         if method == "GET" and route == "compare":

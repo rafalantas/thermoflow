@@ -1500,6 +1500,28 @@ def _fuel_summary_for_intelligence(headers):
     return None
 
 
+def _fuel_daily_for_boiler():
+    """Dobowe zużycie z istniejącego silnika paliwa (cache); tylko odczyt, bez zapisów."""
+    engine = _load_fuel_engine()
+    if engine is None:
+        return None
+    try:
+        result = engine.handle("GET", "/api/fuel/daily", {"days": ["60"]}, {}, b"")
+        if result and result[0] == 200 and isinstance(result[1], dict):
+            return result[1]
+    except Exception:
+        return None
+    return None
+
+
+def _positive_float_env(name):
+    try:
+        value = float(os.getenv(name, "").strip().replace(",", "."))
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 def _api_error_status(error: Exception) -> int:
     """Map API failures to stable HTTP status codes without changing payload shape."""
     if isinstance(error, ValueError):
@@ -1603,7 +1625,10 @@ class Handler(BaseHTTPRequestHandler):
         result = handle_boiler(
             method, parsed.path, parse_qs(parsed.query), self.headers, body,
             database_path=os.getenv("THERMOFLOW_DB_PATH", "/var/lib/thermoflow/thermoflow.sqlite3"),
-            token=os.getenv("FUEL_API_TOKEN", ""))
+            token=os.getenv("FUEL_API_TOKEN", ""),
+            fuel_daily=_fuel_daily_for_boiler,
+            price_per_ton=_positive_float_env("FUEL_PRICE_PLN_PER_TON"),
+            kwh_per_kg=_positive_float_env("FUEL_KWH_PER_KG"))
         if result is None:
             return False
         self._send_json(*result)

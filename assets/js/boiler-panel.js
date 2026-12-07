@@ -72,6 +72,20 @@
         '<ul class="boiler-caveats">'+r.caveats.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul>';
     }catch(error){box.innerHTML='<p class="overview-muted">Nie udało się policzyć porównania.</p>';}
   }
+  const shortDate=iso=>new Date(iso+'T12:00:00').toLocaleDateString('pl-PL',{day:'2-digit',month:'2-digit'});
+  async function loadEfficiency(){
+    try{
+      const r=await getJson('/api/thermoflow/v1/boiler/efficiency?weeks=8');
+      const blocks=r.blocks||[];
+      if(!blocks.length){$('boilerEfficiencyMeta').textContent='Brak danych o zużyciu.';$('boilerEfficiency').innerHTML='';return;}
+      const withCost=blocks.some(b=>b.cost_pln!=null);
+      $('boilerEfficiencyMeta').textContent='Bloki po 7 dób, od najnowszego. Niższe kg na stopniodzień przy podobnej pogodzie = mniejsze zużycie; to nie jest sprawność kotła (brak pomiaru ciepła). kWh przy '+num(r.kwh_per_kg,1)+' kWh/kg'+(r.kwh_per_kg===4.8?' (założenie)':'')+'.';
+      const rows=blocks.map(b=>b.status==='ok'||b.status==='za mało stopniodni'?
+        '<tr><th scope="row">'+esc(shortDate(b.from))+' – '+esc(shortDate(b.to))+'</th><td>'+num(b.kg,0)+'</td><td>'+num(b.kg_per_day)+'</td><td>'+num(b.hdd,0)+'</td><td>'+(b.kg_per_hdd==null?'—':num(b.kg_per_hdd,2))+'</td><td>'+(b.vs_model_pct==null?'—':(b.vs_model_pct>0?'+':'')+num(b.vs_model_pct)+'%')+'</td><td>'+num(b.kwh,0)+'</td>'+(withCost?'<td>'+(b.cost_pln==null?'—':num(b.cost_pln,0)+' zł')+'</td>':'')+'</tr>':
+        '<tr class="partial"><th scope="row">'+esc(shortDate(b.from))+' – '+esc(shortDate(b.to))+'</th><td colspan="'+(withCost?7:6)+'">'+esc(b.status)+' ('+b.days_with_data+'/7)</td></tr>').join('');
+      $('boilerEfficiency').innerHTML='<table class="boiler-table"><thead><tr><th>Tydzień</th><th>kg</th><th>kg/dobę</th><th>Stopniodni</th><th>kg/stopniodzień</th><th>vs model</th><th>kWh</th>'+(withCost?'<th>Koszt</th>':'')+'</tr></thead><tbody>'+rows+'</tbody></table>';
+    }catch(error){$('boilerEfficiencyMeta').textContent='Nie udało się pobrać zużycia paliwa.';}
+  }
   const CURVE_VERDICT={'podnieść':'bad','obniżyć':'bad','bez zmiany':'good','za mało danych':'muted'};
   async function loadCurve(){
     try{
@@ -88,7 +102,7 @@
     if(loading)return;loading=true;setStatus('ŁADOWANIE','warn');$('boilerRefresh').disabled=true;
     try{
       [regime,changes]=await Promise.all([getJson('/api/thermoflow/v1/boiler/regime?days=14'),getJson('/api/thermoflow/v1/boiler/changes?days=60').then(r=>r.changes||[])]);
-      renderSummary();renderDays();renderChanges();loadedOnce=true;loadCurve();
+      renderSummary();renderDays();renderChanges();loadedOnce=true;loadCurve();loadEfficiency();
       setStatus('AKTUALNE','good');
       $('boilerUpdated').textContent='Odczyt: '+new Date().toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})+' · '+(regime.days||[]).length+' dób w tabeli';
     }catch(error){failure(error);}
