@@ -138,6 +138,7 @@ Endpoint diagnostyczny pobiera dane bezpośrednio z eModul na żądanie. Oprócz
 | `THINGSPEAK_FUEL_WRITE_KEY` | Dla dosypek | Klucz Write API kanału „Pelet”. Sekret Portainera. |
 | `THINGSPEAK_FUEL_READ_KEY` | Nie | Klucz Read API kanału „Pelet”, jeśli kanał jest prywatny. |
 | `FUEL_API_TOKEN` | Dla dosypek | Token wymagany w nagłówku `X-Api-Token` przy dodawaniu i anulowaniu dosypek, np. wynik `openssl rand -hex 24`. |
+| `ALERT_WEBHOOK_URL` | Nie | Adres webhooka zgodnego z Discordem (tylko `https`). Gdy ustawiony, API co 5 minut wysyła alerty o piecu: nowy alarm sterownika (np. „Brak ognia w rozpalaniu”) i cykl ze spalinami powyżej 160 °C albo CO blisko ochrony kotła. Pierwszy przebieg tylko ustawia punkt odniesienia (historii nie wysyła). Usługa backupu używa tego samego adresu do alertów o nieświeżych danych i awarii kopii. |
 | `FUEL_LAT`, `FUEL_LON` | Dla pogody | Współrzędne domu (Open-Meteo: stopniodni, prognoza planowania, pogoda obserwowana). **Brak wartości domyślnych**: repozytorium jest publiczne. Bez nich funkcje pogodowe są wyłączone, a planowanie pokazuje komunikat o braku współrzędnych. Współrzędne nigdy nie są zwracane przez API. |
 | `FUEL_LOCATION_NAME` | Nie | Etykieta w panelu planowania (publiczna). Domyślnie „Lokalizacja domu”; ustaw nazwę tylko, jeśli chcesz ją pokazywać. |
 | `FUEL_COUNTER_EPOCH` | Nie | Chwila zmiany wydajności podajnika (ISO 8601, bez strefy to czas lokalny). Domyślnie `2026-11-13T18:27:00+01:00`. Współczynnik kg na 1 % licznika jest kalibrowany osobno dla okresów przed i po niej. |
