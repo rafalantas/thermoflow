@@ -40,10 +40,16 @@ def _row(observed_at, sample):
     fire = data.get("fire")
     if type(fire) is not bool:
         fire = bool(fire) if type(fire) in (int, float) and fire in (0, 1) else None
+    # Sterownik podaje temperaturę powrotu w valve.return; temperatures.return jest tylko
+    # zapasowym źródłem. Czytanie wyłącznie temperatures.return dawało zawsze "brak" i czas
+    # powrotu poniżej 55 °C zawsze wychodził 0.
+    returned = _num(valve.get("return"))
+    if returned is None:
+        returned = _num(temps.get("return"))
     return {
         "ts": observed_at, "fire": fire,
         "co": _num(temps.get("co")), "flue": _num(temps.get("flue")),
-        "ret": _num(temps.get("return")), "outdoor": _num(temps.get("outdoor")),
+        "ret": returned, "outdoor": _num(temps.get("outdoor")),
         "power": _num(data.get("boiler_power_kw")),
         "valve_set": _num(valve.get("set_after_correction")),
     }

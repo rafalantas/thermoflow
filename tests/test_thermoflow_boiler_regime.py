@@ -152,6 +152,26 @@ class DatabaseTests(unittest.TestCase):
             self.assertEqual(rows[0]["valve_set"], 50.0)
             self.assertIsNone(rows[1]["co"])
 
+    def test_return_temperature_comes_from_valve_as_the_controller_reports_it(self):
+        # Produkcyjna próbka eModula: temperatures bez "return", powrót tylko w valve.return.
+        production = {"data": {"fire": True,
+                               "temperatures": {"co": 74.7, "dhw": 46.7, "flue": 103.3, "outdoor": 0.9},
+                               "valve": {"return": 52.0, "set_after_correction": 44.0}}}
+        self.assertEqual(regime._row(T0, production)["ret"], 52.0)
+        # zapasowo działa też temperatures.return, a valve.return ma pierwszeństwo
+        fallback = {"data": {"fire": True, "temperatures": {"return": 54.5}}}
+        self.assertEqual(regime._row(T0, fallback)["ret"], 54.5)
+        both = {"data": {"fire": True, "temperatures": {"return": 54.5}, "valve": {"return": 60.0}}}
+        self.assertEqual(regime._row(T0, both)["ret"], 60.0)
+
+    def test_low_return_time_is_not_silently_zero_for_production_shaped_data(self):
+        rows = [regime._row(T0 + i * STEP, {"data": {"fire": True, "temperatures": {"co": 70.0},
+                                                      "valve": {"return": 50.0 if i < 60 else 65.0}}})
+                for i in range(120)]
+        summary = regime.summarize(rows)
+        # 60 próbek po 30 s poniżej 55 °C = 30 min w 119 odstępach po 30 s (3570 s doby)
+        self.assertEqual(summary["return_below_55_min_per_day"], round(30 / (119 * STEP / 86400)))
+
     def test_missing_database_is_reported_not_created(self):
         with tempfile.TemporaryDirectory() as directory:
             missing = Path(directory) / "none.sqlite3"
