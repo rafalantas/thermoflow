@@ -1,0 +1,61 @@
+{
+ "data": {
+  "boiler_power_at": "202612071143",
+  "boiler_power_kw": 6.0,
+  "controller_status": "Praca PID",
+  "fan": {
+   "percent": 1,
+   "running": true
+  },
+  "fire": true,
+  "fire_brightness": 2378.0,
+  "fire_signal": 29.0,
+  "fuel": {
+   "hours": 245,
+   "percent": 99
+  },
+  "hysteresis": {
+   "boiler": 6.0,
+   "dhw": 5.0,
+   "valve": 1.0
+  },
+  "mode": "Pompy równoległe",
+  "outputs": {
+   "feeder": false,
+   "heater": false
+  },
+  "pumps": {
+   "circulation": false,
+   "dhw": false,
+   "floor": true,
+   "valve4d": true
+  },
+  "setpoints": {
+   "co": 70.0,
+   "dhw": 50.0,
+   "room": 20.5
+  },
+  "temperatures": {
+   "buffer_upper": 37.0,
+   "co": 71.4,
+   "dhw": 45.6,
+   "flue": 104.0,
+   "outdoor": 2.9,
+   "room": 21.1
+  },
+  "valve": {
+   "current": 42.1,
+   "opening": 81,
+   "return": 64.0,
+   "room_reduction": 3.0,
+   "set": 49.0,
+   "set_after_correction": 43.0,
+   "set_correction": -6.0,
+   "working": true
+  }
+ },
+ "module_id": "anonymized",
+ "observed_at": 1796640205,
+ "schema": "thermoflow-emodul-ml-input/1",
+ "source": "emodul"
+}
