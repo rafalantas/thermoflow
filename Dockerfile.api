@@ -23,6 +23,7 @@ COPY thermoflow_fibaro_artifact_store.py /app/thermoflow_fibaro_artifact_store.p
 COPY thermoflow_fibaro_time_profile.py thermoflow_fibaro_data_quality.py thermoflow_fibaro_shadow_ml.py thermoflow_fibaro_shadow_evaluation.py /app/
 COPY thermoflow_thingspeak_collector.py /app/thermoflow_thingspeak_collector.py
 COPY thermoflow_thingspeak_scheduler.py /app/thermoflow_thingspeak_scheduler.py
+COPY thermoflow_boiler_regime.py thermoflow_boiler_changes.py thermoflow_boiler_api.py /app/
 COPY db/migrations/ /app/db/migrations/
 COPY api.py /app/api.py
 COPY thermoflow_boiler_regime.py thermoflow_boiler_alerts.py /app/

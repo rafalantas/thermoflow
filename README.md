@@ -192,6 +192,29 @@ python3 tools/boiler_regime_report.py --db /mnt/thermoflow/db/thermoflow.sqlite3
 
 Wynik jest doradczy: wskazuje zależności, nie dowodzi przyczyny (pogoda, krótka próba i inne zmiany ustawień mieszają wynik), a przy okresie krótszym niż 2 doby raport to zaznacza. Te same obliczenia (`thermoflow_boiler_regime.py`) dają doradcze flagi anomalii cykli: twarde progi (spaliny powyżej 160 °C, CO blisko ochrony kotła 85 °C) oraz odchylenia od zwykłych cykli, dopiero od 20 cykli odniesienia.
 
+### Dziennik zmian ustawień kotła i porównanie przed/po
+
+Każdą zmianę ustawienia w sterowniku warto zapisać, żeby system sam porównał pracę kotła przed i po. Wpisy ręczne trafiają do tabeli `boiler_setting_changes` (migracja `007`; po wdrożeniu: `python -m thermoflow_db_admin <baza> migrate`). Zmiany widoczne w telemetrii (zadana CO i CWU, histerezy) są wykrywane przy odczycie i nie są zapisywane. Zadanej zaworu i temperatury pokoju nie traktujemy jako zmian, bo zmieniają się same (krzywa pogodowa, tygodniówka).
+
+Porównanie bierze pełne doby z okna (domyślnie 7 dób po obu stronach), pomija dobę zmiany i **paruje doby o podobnej temperaturze zewnętrznej** (różnica do 2 °C), żeby nie przypisać ustawieniu efektu pogody. Ocenę ("poprawa", "pogorszenie", "bez wyraźnej zmiany") podaje dopiero od 3 sparowanych dób, a ostrzega o innych zmianach z dziennika w tym samym oknie.
+
+| Ścieżka | Opis |
+| --- | --- |
+| `GET /api/thermoflow/v1/boiler/changes?days=60` | ręczne wpisy i zmiany wykryte w telemetrii (pod Cloudflare Access) |
+| `GET /api/thermoflow/v1/boiler/compare?at=<epoka>&window=7` | porównanie przed/po dla zmiany z danego czasu |
+| `POST /api/thermoflow/v1/boiler/changes` | dopisanie wpisu `{"parameter","old","new","changed_at","note"}` (`X-Api-Token`) |
+| `DELETE /api/thermoflow/v1/boiler/changes/<id>` | anulowanie wpisu (`X-Api-Token`; wiersz zostaje, dostaje `cancelled_at`) |
+
+Zakładka **Praca kotła** w GUI (`assets/js/boiler-panel.js`, tylko odczyt) pokazuje metryki z ostatnich 7 dób, tabelę 14 dób ze znacznikami zmian oraz przycisk "Porównaj przed i po" przy każdej zmianie. Dodatkowy endpoint: `GET /api/thermoflow/v1/boiler/regime?days=14` (metryki dobowe). Panel wymaga zalogowania przez Cloudflare Access, tak jak reszta `/api/thermoflow/v1/*`.
+
+Przeglądarka nie dostaje tokena, więc zapis robi administrator: curl z tokenem albo CLI w kontenerze API (nigdy nie tworzy bazy):
+
+```bash
+docker exec thermoflow-dashboard-api python -m thermoflow_boiler_changes add "Min. moc kotła" --old 30 --new 20 --at "2026-12-04 19:10"
+docker exec thermoflow-dashboard-api python -m thermoflow_boiler_changes compare "2026-12-04 19:10"
+```
+
+
 ## Struktura repozytorium
 
 ```text
