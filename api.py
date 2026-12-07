@@ -38,6 +38,7 @@ from thermoflow_fibaro_dashboard import read_fibaro_dashboard
 from thermoflow_fibaro_comfort import read_fibaro_comfort
 from thermoflow_local_feeds import try_serve as try_serve_local_feeds
 from fuel_prediction_accuracy import accuracy_from_engine
+from thermoflow_boiler_api import PREFIX as BOILER_PREFIX, handle as handle_boiler
 
 # Short in-memory cache (no disk writes): the projection parses stored snapshots.
 _COMFORT_CACHE = {}
@@ -1588,6 +1589,25 @@ class Handler(BaseHTTPRequestHandler):
             _FUEL_ACCURACY_CACHE[days] = (time.time(), payload)
         self._send_json(status, payload)
 
+    def _handle_boiler(self, method: str) -> bool:
+        """Dziennik zmian ustawień kotła i porównanie przed/po (odczyt; zapis tylko z tokenem)."""
+        parsed = urlsplit(self.path)
+        if not parsed.path.startswith(BOILER_PREFIX):
+            return False
+        try:
+            length = min(int(self.headers.get("Content-Length") or 0), 8192)
+        except ValueError:
+            length = 0
+        body = self.rfile.read(length) if length > 0 else b""
+        result = handle_boiler(
+            method, parsed.path, parse_qs(parsed.query), self.headers, body,
+            database_path=os.getenv("THERMOFLOW_DB_PATH", "/var/lib/thermoflow/thermoflow.sqlite3"),
+            token=os.getenv("FUEL_API_TOKEN", ""))
+        if result is None:
+            return False
+        self._send_json(*result)
+        return True
+
     def _handle_fuel(self, method: str) -> bool:
         """Zużycie peletu: osobny moduł fuel.py, dane w osobnym kanale ThingSpeak."""
         parsed = urlsplit(self.path)
@@ -1795,6 +1815,8 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def do_POST(self):
+        if self._handle_boiler("POST"):
+            return
         if self._handle_fibaro("POST"):
             return
         if not self._handle_fuel("POST"):
@@ -1811,12 +1833,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_DELETE(self):
+        if self._handle_boiler("DELETE"):
+            return
         if self._handle_fibaro("DELETE"):
             return
         if not self._handle_fuel("DELETE"):
             self.send_error(404)
 
     def do_GET(self):
+        if self._handle_boiler("GET"):
+            return
         if self._handle_fibaro("GET"):
             return
         if self._handle_fuel("GET"):
