@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 import thermoflow_boiler_changes as changes
+import thermoflow_curve_advisor as curve
 from thermoflow_store import SQLiteStore
 
 PREFIX = "/api/thermoflow/v1/boiler/"
@@ -70,6 +71,8 @@ def handle(method, path, query, headers, body, *, database_path, token, now=None
         if method == "GET" and route == "regime":
             days = _int(_first(query, "days"), 14, 1, 60)
             return 200, changes.daily_overview(database_path, days=days, now=now)
+        if method == "GET" and route == "curve":
+            return 200, curve.advise(database_path, days=_int(_first(query, "days"), 30, 3, 120), now=now)
         if method == "GET" and route == "compare":
             at = _int(_first(query, "at"), None, 1, 253402300799)
             if at is None:

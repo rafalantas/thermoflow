@@ -1,0 +1,131 @@
+"""Doradca krzywej grzewczej (pogodówki) zaworu 4D z korekty regulatora pokojowego.
+
+Korekta ``valve.set_correction`` pokazuje, w którą stronę regulator pokojowy "poprawia" zadaną
+zaworu względem krzywej: stale dodatnia przy danej temperaturze zewnętrznej = krzywa za niska
+(dom niedogrzany), stale ujemna = za wysoka. Moduł grupuje próbki w przedziały temperatury
+zewnętrznej, liczy medianę korekty i zgodność jej znaku, a zmianę proponuje ostrożnie
+(część mediany, zaokrąglona, z limitem na jeden krok). To wskazówka, nie wyrok: korekta zależy też
+od tygodniówki pokojówki (obniżenia), słońca i wiatru. Moduł tylko czyta; niczego nie zmienia.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from math import isfinite
+from pathlib import Path
+from statistics import mean, median
+
+from thermoflow_payload_codec import decode_text
+
+SCHEMA = "thermoflow-curve-advisor/1"
+SOURCE = "emodul"
+SAMPLE_SECONDS = 30
+BIN_WIDTH_C = 4
+CURVE_POINTS_C = (-20, -10, 0, 10)       # punkty krzywej wpisane w sterowniku
+MIN_HOURS = 12.0                          # tyle godzin w przedziale, żeby ufać medianie
+MIN_ABS_CORRECTION = 1.5                  # mniejsze korekty to szum regulacji
+MIN_SIGN_AGREEMENT = 0.55                 # udział próbek ze znakiem zgodnym z medianą
+STEP_FRACTION = 0.7                       # jaką część mediany proponujemy (ostrożnie)
+MAX_STEP_C = 6
+
+
+def _num(value):
+    return float(value) if type(value) in (int, float) and isfinite(value) else None
+
+
+def load_samples(database_path, start, end):
+    """Próbki z pracującą pompą zaworu i kompletem pól krzywej (baza tylko do odczytu)."""
+    path = Path(database_path).expanduser()
+    if not path.is_file():
+        raise FileNotFoundError(f"brak bazy: {path}")
+    db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=10)
+    samples, last = [], None
+    try:
+        cursor = db.execute(
+            "SELECT observed_at,payload_json FROM telemetry_samples "
+            "WHERE source=? AND observed_at>=? AND observed_at<? ORDER BY observed_at",
+            (SOURCE, int(start), int(end)))
+        for observed_at, payload in cursor:
+            if observed_at == last:
+                continue
+            last = observed_at
+            try:
+                data = json.loads(decode_text(payload)).get("data")
+            except (ValueError, TypeError, AttributeError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            temps = data.get("temperatures") if isinstance(data.get("temperatures"), dict) else {}
+            valve = data.get("valve") if isinstance(data.get("valve"), dict) else {}
+            pumps = data.get("pumps") if isinstance(data.get("pumps"), dict) else {}
+            outdoor, base, correction = (_num(temps.get("outdoor")), _num(valve.get("set")),
+                                         _num(valve.get("set_correction")))
+            if None in (outdoor, base, correction) or pumps.get("valve4d") is not True:
+                continue
+            samples.append((outdoor, base, correction))
+    finally:
+        db.close()
+    return samples
+
+
+def analyse(samples, *, bin_width=BIN_WIDTH_C):
+    """Statystyki przedziałów temperatury zewnętrznej i propozycje przesunięcia krzywej."""
+    grouped = {}
+    for outdoor, base, correction in samples:
+        grouped.setdefault(int((outdoor + 40) // bin_width) * bin_width - 40, []).append((base, correction))
+    bins = []
+    for low in sorted(grouped):
+        items = grouped[low]
+        hours = len(items) * SAMPLE_SECONDS / 3600
+        corrections = [c for _b, c in items]
+        mid = median(corrections)
+        agree = sum(1 for c in corrections if c != 0 and (c > 0) == (mid > 0)) / len(corrections)
+        base_med = median(b for b, _c in items)
+        if hours < MIN_HOURS:
+            verdict, shift = "za mało danych", None
+        elif abs(mid) < MIN_ABS_CORRECTION or agree < MIN_SIGN_AGREEMENT:
+            verdict, shift = "bez zmiany", 0
+        else:
+            shift = max(-MAX_STEP_C, min(MAX_STEP_C, round(STEP_FRACTION * mid)))
+            verdict = "podnieść" if shift > 0 else "obniżyć" if shift < 0 else "bez zmiany"
+        bins.append({
+            "from_c": low, "to_c": low + bin_width, "center_c": low + bin_width / 2,
+            "hours": round(hours, 1), "base_set_c": round(base_med, 1),
+            "correction_median_c": round(mid, 1), "correction_mean_c": round(mean(corrections), 1),
+            "sign_agreement": round(agree, 2), "verdict": verdict, "suggested_shift_c": shift,
+            "target_set_c": None if shift is None else round(base_med + shift, 1),
+        })
+    return {"schema": SCHEMA, "samples": len(samples),
+            "hours": round(len(samples) * SAMPLE_SECONDS / 3600, 1),
+            "bins": bins, "curve_points": curve_points(bins)}
+
+
+def curve_points(bins):
+    """Docelowa zadana zaworu w punktach krzywej ze sterownika; tylko w zakresie danych (bez ekstrapolacji)."""
+    usable = [(b["center_c"], b["target_set_c"]) for b in bins if b["target_set_c"] is not None]
+    points = []
+    for x in CURVE_POINTS_C:
+        value = None
+        for (x0, y0), (x1, y1) in zip(usable, usable[1:]):
+            if x0 <= x <= x1:
+                value = y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+                break
+        if value is None:
+            value = next((y for cx, y in usable if cx == x), None)
+        points.append({"outdoor_c": x, "target_set_c": None if value is None else round(value, 1)})
+    return points
+
+
+def advise(database_path, *, days=30, now=None):
+    now = int(now if now is not None else time.time())
+    days = min(max(int(days), 3), 120)
+    report = analyse(load_samples(database_path, now - days * 86400, now + 1))
+    report["days"] = days
+    report["caveats"] = [
+        "Wskazówka, nie wyrok: korekta zależy też od tygodniówki pokojówki, słońca i wiatru.",
+        "Zmieniaj po jednym punkcie krzywej i oceń efekt w „Pracy kotła” (porównanie przed/po).",
+        f"Propozycja to {int(STEP_FRACTION * 100)}% mediany korekty, do ±{MAX_STEP_C} °C na krok; "
+        f"przedział ocenia się od {MIN_HOURS:.0f} h danych.",
+    ]
+    return report
