@@ -67,6 +67,9 @@ def handle(method, path, query, headers, body, *, database_path, token, now=None
             days = _int(_first(query, "days"), 60, 1, 365)
             listed = changes.list_changes(database_path, days=days, now=now)
             return 200, {"schema": SCHEMA, "days": days, "changes": [_view(c) for c in listed]}
+        if method == "GET" and route == "regime":
+            days = _int(_first(query, "days"), 14, 1, 60)
+            return 200, changes.daily_overview(database_path, days=days, now=now)
         if method == "GET" and route == "compare":
             at = _int(_first(query, "at"), None, 1, 253402300799)
             if at is None:

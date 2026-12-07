@@ -216,6 +216,19 @@ class DatabaseTests(unittest.TestCase):
             self.assertEqual(report["after_days"], 2)   # 5 i 6.12; doba zmiany pominięta
             self.assertTrue(any("pełnych dób" in text for text in report["caveats"]))
 
+    def test_daily_overview_marks_the_partial_day_and_serialises_dates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store, base = self.build(directory)
+            now = base + 5 * 86400 + 6 * 3600          # 6.12 06:00: bieżąca doba niepełna
+            overview = changes.daily_overview(store.path, days=10, now=now, zone=ZONE)
+            days = overview["days"]
+            self.assertEqual([d["day"] for d in days][-1], "2026-12-06")
+            self.assertTrue(days[-1]["partial"])
+            self.assertFalse(days[0]["partial"])
+            self.assertEqual(days[0]["outdoor_mean_c"], 2.0)
+            json.dumps(overview)                        # musi się dać zserializować
+            self.assertIn("ignitions_per_day", overview["last_7_days"])
+
     def test_other_manual_change_in_the_window_is_called_out(self):
         with tempfile.TemporaryDirectory() as directory:
             store, base = self.build(directory)

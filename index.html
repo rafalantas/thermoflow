@@ -30,6 +30,7 @@
   <link rel="stylesheet" href="/assets/css/ui-polish.css?v=__APP_COMMIT__">
   <link rel="stylesheet" href="/assets/css/fibaro.css?v=__APP_COMMIT__">
   <link rel="stylesheet" href="/assets/css/backup.css?v=__APP_COMMIT__">
+  <link rel="stylesheet" href="/assets/css/boiler.css?v=__APP_COMMIT__">
 </head>
 <body><div class="app">
   <header class="topbar"><div class="brand"><div class="brandmark"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M35 8C31 19 19 28 19 40a13 13 0 0 0 26 0c0-8-5-15-10-21 1 8-3 11-7 14 1-9 8-15 7-25Z" fill="currentColor"/><path d="M24 47c5 3 12 3 17-1" fill="none" stroke="#153b3c" stroke-linecap="round" stroke-width="4"/></svg></div><div>Centrum sterowania ogrzewaniem<small>THERMOFLOW · PANEL INSTALACJI <span class="build-version-inline" id="buildVersion" title="Wersja obrazu dashboardu">WERSJA —</span></small></div></div><div class="topright"><span class="clock" id="clock">--:--</span><span class="badge warn" id="modeBadge">● OCZEKIWANIE NA API</span><button class="button" id="pauseBtn">Ⅱ &nbsp; Wstrzymaj</button></div></header>
@@ -40,6 +41,7 @@
     <button type="button" class="view-tab" data-view-target="history" aria-selected="false">Historia</button>
     <button type="button" class="view-tab" data-view-target="diagnostics" aria-selected="false">Diagnostyka</button>
     <button type="button" class="view-tab" data-view-target="fibaro" aria-selected="false">Fibaro</button>
+    <button type="button" class="view-tab" data-view-target="boiler" aria-selected="false">Praca kotła</button>
   </nav>
 
   <div class="grid"><main class="maincol">
@@ -189,6 +191,14 @@
         </div>
       </div>
     </section>
+    <section class="card" data-view="boiler" id="boilerPanel" aria-labelledby="boilerTitle" hidden>
+      <div class="cardhead"><div><h2 id="boilerTitle">Praca kotła</h2><div class="subhead">Rozpalenia, stopnie mocy, zimne starty i powrót · porównanie przed i po zmianie ustawień z poprawką na pogodę · tylko odczyt</div></div><span class="badge warn" id="boilerStatus">OCZEKIWANIE NA DANE</span></div>
+      <div class="boiler-toolbar"><div id="boilerUpdated" class="overview-muted">Dane zostaną pobrane po otwarciu zakładki.</div><button type="button" class="button" id="boilerRefresh">Odśwież dane</button></div>
+      <div class="boiler-summary" id="boilerSummary"><div class="overview-muted">Oczekiwanie na dane…</div></div>
+      <div class="boiler-section"><h3>Ostatnie 14 dób</h3><div class="boiler-scroll" id="boilerDays"></div></div>
+      <div class="boiler-section"><h3>Zmiany ustawień</h3><div id="boilerChanges"></div><div id="boilerCompare" hidden></div></div>
+      <p class="boiler-note">Wartości liczone z telemetrii sterownika (próbki co ok. 30 s). Porównanie parowaniem dób o podobnej temperaturze zewnętrznej jest doradcze i ocenia dopiero od 3 sparowanych dób; krótka próba i inne zmiany równolegle mieszają wynik. Panel niczego nie zapisuje i nie zmienia ustawień sterownika. Dane wymagają zalogowania przez Cloudflare Access.</p>
+    </section>
     <section class="card" data-view="fibaro" id="fibaroPanel" aria-labelledby="fibaroTitle" hidden>
       <div class="cardhead"><div><h2 id="fibaroTitle">Strefy Fibaro</h2><div class="subhead">Temperatury, nastawy i historia stref klimatycznych · dane z lokalnej bazy SQLite · tylko odczyt</div></div><span class="badge warn" id="fibaroStatus">OCZEKIWANIE NA DANE</span></div>
       <div class="fibaro-toolbar"><div id="fibaroUpdated" class="overview-muted">Oczekiwanie na snapshot Fibaro…</div><button type="button" class="button" id="fibaroRefresh">Odśwież dane</button></div>
@@ -248,4 +258,5 @@
   <script src="/assets/js/diagnostics.js?v=__APP_COMMIT__" defer></script>
   <script src="/assets/js/intelligence-panel.js?v=__APP_COMMIT__" defer></script>
   <script src="/assets/js/navigation.js?v=__APP_COMMIT__" defer></script>
-  <script src="/assets/js/fibaro.js?v=__APP_COMMIT__" defer></script></body></html>
+  <script src="/assets/js/fibaro.js?v=__APP_COMMIT__" defer></script>
+  <script src="/assets/js/boiler-panel.js?v=__APP_COMMIT__" defer></script></body></html>

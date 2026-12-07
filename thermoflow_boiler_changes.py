@@ -215,7 +215,7 @@ def list_changes(database_path, *, days=60, now=None):
 
 # ---------------------------------------------------------------- porównanie przed i po
 
-def daily_metrics(rows, *, zone=None):
+def daily_metrics(rows, *, zone=None, min_coverage=MIN_DAY_COVERAGE):
     """Metryki reżimu osobno dla każdej doby lokalnej; tylko doby z dostatecznym pokryciem."""
     zone = zone or _zone()
     by_day = {}
@@ -224,14 +224,39 @@ def daily_metrics(rows, *, zone=None):
     days = []
     for day in sorted(by_day):
         summary = summarize(by_day[day])
-        if (summary.get("covered_days") or 0) < MIN_DAY_COVERAGE or summary["outdoor_mean_c"] is None:
+        if (summary.get("covered_days") or 0) < min_coverage or summary["outdoor_mean_c"] is None:
             continue
         flat = {key: summary.get(key) for key in METRICS if key in summary}
+        flat["coverage"] = summary.get("covered_days")
+        flat["flue_max_c"] = summary.get("flue_max_c")
         flat["stage_le9_pct"] = (summary.get("stage_share_pct") or {}).get("le9")
         flat["day"] = day
         flat["outdoor_mean_c"] = summary["outdoor_mean_c"]
         days.append(flat)
     return days
+
+
+def daily_overview(database_path, *, days=14, now=None, zone=None):
+    """Doby z ostatnich ``days`` dni do panelu GUI; niepełna (np. bieżąca) doba jest oznaczona."""
+    zone = zone or _zone()
+    now = int(now if now is not None else time.time())
+    days = min(max(int(days), 1), 60)
+    today = datetime.fromtimestamp(now, zone).date()
+    start = datetime.combine(today - timedelta(days=days - 1), datetime.min.time(), zone)
+    rows = load_setting_rows(database_path, int(start.timestamp()), now + 1)
+    result = []
+    for item in daily_metrics(rows, zone=zone, min_coverage=0.05):
+        item = dict(item)
+        item["partial"] = (item.get("coverage") or 0) < MIN_DAY_COVERAGE
+        item["day"] = item["day"].isoformat()
+        result.append(item)
+    week = summarize([r for r in rows if r["ts"] >= now - 7 * 86400])
+    return {"schema": SCHEMA, "days": result,
+            "last_7_days": {key: week.get(key) for key in
+                            ("covered_days", "ignitions_per_day", "co_below_66_pct",
+                             "return_below_55_min_per_day", "flue_p95_c", "flue_max_c",
+                             "flame_share_pct", "outdoor_mean_c")}
+            | {"stage_le9_pct": (week.get("stage_share_pct") or {}).get("le9")}}
 
 
 def _significant(deltas):
