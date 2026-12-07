@@ -26,6 +26,7 @@ COPY thermoflow_thingspeak_scheduler.py /app/thermoflow_thingspeak_scheduler.py
 COPY thermoflow_boiler_regime.py thermoflow_boiler_changes.py thermoflow_boiler_api.py /app/
 COPY db/migrations/ /app/db/migrations/
 COPY api.py /app/api.py
+COPY thermoflow_boiler_regime.py thermoflow_boiler_alerts.py /app/
 COPY fibaro_hc3_provider.py /app/fibaro_hc3_provider.py
 COPY fibaro_hc3_api.py /app/fibaro_hc3_api.py
 COPY thermoflow_fibaro_diagnostics.py /app/thermoflow_fibaro_diagnostics.py

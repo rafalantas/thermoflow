@@ -38,6 +38,7 @@ from thermoflow_fibaro_dashboard import read_fibaro_dashboard
 from thermoflow_fibaro_comfort import read_fibaro_comfort
 from thermoflow_local_feeds import try_serve as try_serve_local_feeds
 from fuel_prediction_accuracy import accuracy_from_engine
+import thermoflow_boiler_alerts as boiler_alerts
 from thermoflow_boiler_api import PREFIX as BOILER_PREFIX, handle as handle_boiler
 
 # Short in-memory cache (no disk writes): the projection parses stored snapshots.
@@ -2151,8 +2152,26 @@ def _refresh_intelligence_forever() -> None:
         time.sleep(REFRESH_SECONDS)
 
 
+BOILER_ALERT_INTERVAL_SECONDS = 300
+
+
+def _boiler_alerts_forever(webhook_url: str) -> None:
+    """Co kilka minut sprawdza nowe alarmy sterownika i niebezpieczne cykle; błąd nie zatrzymuje API."""
+    database = os.getenv("THERMOFLOW_DB_PATH", "/var/lib/thermoflow/thermoflow.sqlite3")
+    time.sleep(90)
+    while True:
+        try:
+            boiler_alerts.run_once(database, lambda text: boiler_alerts.send_webhook(webhook_url, text))
+        except Exception:
+            print(json.dumps({"component": "boiler-alerts", "status": "error"}), flush=True)
+        time.sleep(BOILER_ALERT_INTERVAL_SECONDS)
+
+
 if __name__ == "__main__":
     threading.Thread(target=_poll_forever, name="eModul-poller", daemon=True).start()
+    _alert_webhook = os.getenv("ALERT_WEBHOOK_URL", "").strip()
+    if boiler_alerts.valid_webhook_url(_alert_webhook):
+        threading.Thread(target=_boiler_alerts_forever, args=(_alert_webhook,), name="boiler-alerts", daemon=True).start()
     threading.Thread(target=_sync_external_forever, name="external-archive-sync", daemon=True).start()
     try:
         _analytics_scheduler_thread = start_background_scheduler()
