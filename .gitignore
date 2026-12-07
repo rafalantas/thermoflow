@@ -4,3 +4,6 @@
 .DS_Store
 
 /data/thermoflow/
+
+__pycache__/
+*.pyc

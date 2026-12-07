@@ -190,3 +190,13 @@ def test_fuel_planning_shows_season_end_date_and_basis():
     assert "p.season_detection" in script
     assert "Koniec sezonu:" in script
     assert "calendar_fallback" in script and "climate_normals" in script
+
+
+def test_boiler_panel_is_read_only_and_never_holds_a_token():
+    # Panel "Praca kotła" tylko czyta /api/thermoflow/v1/boiler/*; zapis ma administrator z tokenem.
+    script = (ROOT / "assets/js/boiler-panel.js").read_text(encoding="utf-8")
+    assert "/api/thermoflow/v1/boiler/" in script
+    for forbidden in ("ThermoFlowApi.post", "method:'POST'", "method: 'POST'", "DELETE", "X-Api-Token", "localStorage"):
+        assert forbidden not in script, forbidden
+    assert "data-view-target=\"boiler\"" in HTML and 'id="boilerPanel"' in HTML
+    assert "assets/css/boiler.css" in audit.assets and "assets/js/boiler-panel.js" in audit.assets

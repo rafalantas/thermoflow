@@ -63,6 +63,12 @@ class BoilerApiTests(unittest.TestCase):
         status, payload = call(api.PREFIX + "changes", db=self.db)
         self.assertEqual(payload["changes"], [])
 
+    def test_regime_overview_is_readable_without_a_token(self):
+        status, payload = call(api.PREFIX + "regime", db=self.db, query={"days": ["7"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["days"], [])
+        self.assertIn("last_7_days", payload)
+
     def test_bad_input_is_a_400_not_a_500(self):
         headers = {"X-Api-Token": TOKEN}
         for body in (b"nie json", b"[1]", json.dumps({"parameter": ""}).encode(),

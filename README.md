@@ -204,6 +204,8 @@ Porównanie bierze pełne doby z okna (domyślnie 7 dób po obu stronach), pomij
 | `POST /api/thermoflow/v1/boiler/changes` | dopisanie wpisu `{"parameter","old","new","changed_at","note"}` (`X-Api-Token`) |
 | `DELETE /api/thermoflow/v1/boiler/changes/<id>` | anulowanie wpisu (`X-Api-Token`; wiersz zostaje, dostaje `cancelled_at`) |
 
+Zakładka **Praca kotła** w GUI (`assets/js/boiler-panel.js`, tylko odczyt) pokazuje metryki z ostatnich 7 dób, tabelę 14 dób ze znacznikami zmian oraz przycisk "Porównaj przed i po" przy każdej zmianie. Dodatkowy endpoint: `GET /api/thermoflow/v1/boiler/regime?days=14` (metryki dobowe). Panel wymaga zalogowania przez Cloudflare Access, tak jak reszta `/api/thermoflow/v1/*`.
+
 Przeglądarka nie dostaje tokena, więc zapis robi administrator: curl z tokenem albo CLI w kontenerze API (nigdy nie tworzy bazy):
 
 ```bash
