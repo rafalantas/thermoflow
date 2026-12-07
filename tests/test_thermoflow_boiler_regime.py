@@ -172,6 +172,22 @@ class DatabaseTests(unittest.TestCase):
         # 60 próbek po 30 s poniżej 55 °C = 30 min w 119 odstępach po 30 s (3570 s doby)
         self.assertEqual(summary["return_below_55_min_per_day"], round(30 / (119 * STEP / 86400)))
 
+    def test_real_emodul_sample_fixture_is_read_correctly(self):
+        # Prawdziwy rekord z produkcji (module_id zanonimizowany), nie ręcznie sklejony słownik.
+        # Chroni przed założeniem złej ścieżki pola, jak było z powrotem (valve.return).
+        real = json.loads((ROOT / "tests" / "fixtures" / "emodul_sample_production.json")
+                          .read_text(encoding="utf-8"))
+        self.assertEqual(real["module_id"], "anonymized")
+        self.assertNotIn("return", real["data"]["temperatures"])
+        row = regime._row(real["observed_at"], real)
+        self.assertEqual(row["fire"], True)
+        self.assertEqual(row["co"], 71.4)
+        self.assertEqual(row["flue"], 104.0)
+        self.assertEqual(row["ret"], 64.0)
+        self.assertEqual(row["outdoor"], 2.9)
+        self.assertEqual(row["power"], 6.0)
+        self.assertEqual(row["valve_set"], 43.0)
+
     def test_missing_database_is_reported_not_created(self):
         with tempfile.TemporaryDirectory() as directory:
             missing = Path(directory) / "none.sqlite3"
