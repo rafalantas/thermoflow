@@ -100,3 +100,4 @@ COPY thermoflow_production_acceptance.py thermoflow_acceptance_evidence.py therm
 # Curated Fibaro/eModul analytical pipeline
 COPY thermoflow_analytics_store.py thermoflow_time_alignment.py thermoflow_heating_aggregates.py thermoflow_heating_diagnostics.py /app/
 COPY thermoflow_curve_advisor.py /app/thermoflow_curve_advisor.py
+COPY thermoflow_efficiency.py /app/thermoflow_efficiency.py

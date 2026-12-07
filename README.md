@@ -138,6 +138,8 @@ Endpoint diagnostyczny pobiera dane bezpośrednio z eModul na żądanie. Oprócz
 | `THINGSPEAK_FUEL_WRITE_KEY` | Dla dosypek | Klucz Write API kanału „Pelet”. Sekret Portainera. |
 | `THINGSPEAK_FUEL_READ_KEY` | Nie | Klucz Read API kanału „Pelet”, jeśli kanał jest prywatny. |
 | `FUEL_API_TOKEN` | Dla dosypek | Token wymagany w nagłówku `X-Api-Token` przy dodawaniu i anulowaniu dosypek, np. wynik `openssl rand -hex 24`. |
+| `FUEL_PRICE_PLN_PER_TON` | Nie | Cena peletu w zł za tonę; gdy podana, tabela zużycia w zakładce Praca kotła pokazuje koszt tygodnia. Bez niej koszt jest pomijany. |
+| `FUEL_KWH_PER_KG` | Nie | Kaloryczność peletu w kWh/kg do przeliczenia zużycia na kWh (domyślnie 4,8). |
 | `FUEL_LAT`, `FUEL_LON` | Dla pogody | Współrzędne domu (Open-Meteo: stopniodni, prognoza planowania, pogoda obserwowana). **Brak wartości domyślnych**: repozytorium jest publiczne. Bez nich funkcje pogodowe są wyłączone, a planowanie pokazuje komunikat o braku współrzędnych. Współrzędne nigdy nie są zwracane przez API. |
 | `FUEL_LOCATION_NAME` | Nie | Etykieta w panelu planowania (publiczna). Domyślnie „Lokalizacja domu”; ustaw nazwę tylko, jeśli chcesz ją pokazywać. |
 | `FUEL_COUNTER_EPOCH` | Nie | Chwila zmiany wydajności podajnika (ISO 8601, bez strefy to czas lokalny). Domyślnie `2026-11-13T18:27:00+01:00`. Współczynnik kg na 1 % licznika jest kalibrowany osobno dla okresów przed i po niej. |
@@ -207,6 +209,8 @@ Porównanie bierze pełne doby z okna (domyślnie 7 dób po obu stronach), pomij
 Zakładka **Praca kotła** w GUI (`assets/js/boiler-panel.js`, tylko odczyt) pokazuje metryki z ostatnich 7 dób, tabelę 14 dób ze znacznikami zmian oraz przycisk "Porównaj przed i po" przy każdej zmianie. Dodatkowy endpoint: `GET /api/thermoflow/v1/boiler/regime?days=14` (metryki dobowe). Panel wymaga zalogowania przez Cloudflare Access, tak jak reszta `/api/thermoflow/v1/*`.
 
 **Doradca krzywej grzewczej** (`thermoflow_curve_advisor.py`, `GET /api/thermoflow/v1/boiler/curve?days=30`, sekcja w zakładce Praca kotła) czyta korektę regulatora pokojowego (`valve.set_correction`) w przedziałach temperatury zewnętrznej po 4 °C: stale dodatnia korekta oznacza krzywą za niską, ujemna za wysoką. Zmianę proponuje ostrożnie (70% mediany, do ±6 °C na krok), dopiero od 12 h danych w przedziale i przy zgodności znaku korekty; poza zakresem danych niczego nie ekstrapoluje. To wskazówka, a zmianę wprowadza użytkownik w panelu sterownika.
+
+**Zużycie peletu przy tej samej pogodzie** (`thermoflow_efficiency.py`, `GET /api/thermoflow/v1/boiler/efficiency?weeks=8`): bloki po 7 dób z licznika podajnika, `kg/stopniodzień` i odchylenie od modelu domu. To najuczciwszy wskaźnik skutku strojenia: spadek kg/stopniodzień przy podobnej pogodzie oznacza mniejsze zużycie. Nie jest to sprawność kotła, bo instalacja nie mierzy ciepła oddanego do domu. Bloki z mniej niż 5 dobami danych albo poniżej 20 stopniodni (lato) nie są oceniane.
 
 Przeglądarka nie dostaje tokena, więc zapis robi administrator: curl z tokenem albo CLI w kontenerze API (nigdy nie tworzy bazy):
 

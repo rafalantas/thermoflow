@@ -75,6 +75,21 @@ class BoilerApiTests(unittest.TestCase):
         self.assertEqual(payload["bins"], [])
         self.assertTrue(all(p["target_set_c"] is None for p in payload["curve_points"]))
 
+    def test_efficiency_uses_the_injected_fuel_source_and_reports_when_it_is_down(self):
+        status, _ = call(api.PREFIX + "efficiency", db=self.db)
+        self.assertEqual(status, 503)                      # brak źródła zużycia
+        days = [{"day": f"2026-12-{d:02d}", "kg_counter": 50.0, "hdd": 14.0} for d in range(1, 8)]
+        payload = {"days": days, "model": {"base_kg_per_day": 4.76, "kg_per_hdd": 3.61}}
+        status, body = api.handle("GET", api.PREFIX + "efficiency", {"weeks": ["1"]}, {}, b"",
+                                  database_path=self.db, token=TOKEN, now=1_796_600_000,
+                                  fuel_daily=lambda: payload, price_per_ton=1500, kwh_per_kg=5.0)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["blocks"][0]["kg"], 350.0)
+        self.assertEqual(body["blocks"][0]["cost_pln"], 525)
+        status, _ = api.handle("GET", api.PREFIX + "efficiency", {}, {}, b"", database_path=self.db,
+                               token=TOKEN, now=1_796_600_000, fuel_daily=lambda: None)
+        self.assertEqual(status, 503)
+
     def test_bad_input_is_a_400_not_a_500(self):
         headers = {"X-Api-Token": TOKEN}
         for body in (b"nie json", b"[1]", json.dumps({"parameter": ""}).encode(),
