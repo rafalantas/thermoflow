@@ -69,6 +69,12 @@ class BoilerApiTests(unittest.TestCase):
         self.assertEqual(payload["days"], [])
         self.assertIn("last_7_days", payload)
 
+    def test_curve_advice_is_readable_and_never_proposes_without_data(self):
+        status, payload = call(api.PREFIX + "curve", db=self.db, query={"days": ["14"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["bins"], [])
+        self.assertTrue(all(p["target_set_c"] is None for p in payload["curve_points"]))
+
     def test_bad_input_is_a_400_not_a_500(self):
         headers = {"X-Api-Token": TOKEN}
         for body in (b"nie json", b"[1]", json.dumps({"parameter": ""}).encode(),

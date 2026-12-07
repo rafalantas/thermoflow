@@ -72,11 +72,23 @@
         '<ul class="boiler-caveats">'+r.caveats.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul>';
     }catch(error){box.innerHTML='<p class="overview-muted">Nie udało się policzyć porównania.</p>';}
   }
+  const CURVE_VERDICT={'podnieść':'bad','obniżyć':'bad','bez zmiany':'good','za mało danych':'muted'};
+  async function loadCurve(){
+    try{
+      const r=await getJson('/api/thermoflow/v1/boiler/curve?days=30');
+      $('boilerCurveMeta').textContent='Korekta regulatora pokojowego względem krzywej, z '+num(r.hours,0)+' h pracy pompy zaworu (30 dni). Dodatnia = krzywa za niska, ujemna = za wysoka.';
+      if(!r.bins.length){$('boilerCurve').innerHTML='<p class="overview-muted">Brak danych.</p>';$('boilerCurvePoints').innerHTML='';return;}
+      const rows=r.bins.map(b=>'<tr><th scope="row">'+b.from_c+' … '+b.to_c+' °C</th><td>'+num(b.hours,0)+'</td><td>'+num(b.base_set_c,0)+'</td><td>'+(b.correction_median_c>0?'+':'')+num(b.correction_median_c)+'</td><td>'+num(b.sign_agreement*100,0)+'%</td><td>'+(b.suggested_shift_c==null?'—':(b.suggested_shift_c>0?'+':'')+num(b.suggested_shift_c,0)+' °C')+'</td><td><span class="boiler-verdict '+(CURVE_VERDICT[b.verdict]||'muted')+'">'+esc(b.verdict)+'</span></td></tr>').join('');
+      $('boilerCurve').innerHTML='<table class="boiler-table"><thead><tr><th>Temp. zewnętrzna</th><th>Godz.</th><th>Zadana z krzywej</th><th>Korekta (mediana)</th><th>Zgodność znaku</th><th>Proponowana zmiana</th><th>Ocena</th></tr></thead><tbody>'+rows+'</tbody></table>';
+      const known=r.curve_points.filter(p=>p.target_set_c!=null);
+      $('boilerCurvePoints').innerHTML=(known.length?'<p class="overview-muted" style="margin-top:10px">Orientacyjna docelowa zadana w punktach krzywej (tylko w zakresie danych): '+known.map(p=>esc(p.outdoor_c)+' °C → '+num(p.target_set_c,0)+' °C').join(' · ')+'</p>':'')+'<ul class="boiler-caveats">'+r.caveats.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul>';
+    }catch(error){$('boilerCurveMeta').textContent='Nie udało się pobrać doradcy krzywej.';}
+  }
   async function load(){
     if(loading)return;loading=true;setStatus('ŁADOWANIE','warn');$('boilerRefresh').disabled=true;
     try{
       [regime,changes]=await Promise.all([getJson('/api/thermoflow/v1/boiler/regime?days=14'),getJson('/api/thermoflow/v1/boiler/changes?days=60').then(r=>r.changes||[])]);
-      renderSummary();renderDays();renderChanges();loadedOnce=true;
+      renderSummary();renderDays();renderChanges();loadedOnce=true;loadCurve();
       setStatus('AKTUALNE','good');
       $('boilerUpdated').textContent='Odczyt: '+new Date().toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})+' · '+(regime.days||[]).length+' dób w tabeli';
     }catch(error){failure(error);}

@@ -206,6 +206,8 @@ Porównanie bierze pełne doby z okna (domyślnie 7 dób po obu stronach), pomij
 
 Zakładka **Praca kotła** w GUI (`assets/js/boiler-panel.js`, tylko odczyt) pokazuje metryki z ostatnich 7 dób, tabelę 14 dób ze znacznikami zmian oraz przycisk "Porównaj przed i po" przy każdej zmianie. Dodatkowy endpoint: `GET /api/thermoflow/v1/boiler/regime?days=14` (metryki dobowe). Panel wymaga zalogowania przez Cloudflare Access, tak jak reszta `/api/thermoflow/v1/*`.
 
+**Doradca krzywej grzewczej** (`thermoflow_curve_advisor.py`, `GET /api/thermoflow/v1/boiler/curve?days=30`, sekcja w zakładce Praca kotła) czyta korektę regulatora pokojowego (`valve.set_correction`) w przedziałach temperatury zewnętrznej po 4 °C: stale dodatnia korekta oznacza krzywą za niską, ujemna za wysoką. Zmianę proponuje ostrożnie (70% mediany, do ±6 °C na krok), dopiero od 12 h danych w przedziale i przy zgodności znaku korekty; poza zakresem danych niczego nie ekstrapoluje. To wskazówka, a zmianę wprowadza użytkownik w panelu sterownika.
+
 Przeglądarka nie dostaje tokena, więc zapis robi administrator: curl z tokenem albo CLI w kontenerze API (nigdy nie tworzy bazy):
 
 ```bash
