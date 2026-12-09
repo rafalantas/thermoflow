@@ -93,7 +93,12 @@ def handle(method, path, query, headers, body, *, database_path, token, now=None
                            if c["changed_at"] == at), {"changed_at": at, "parameter": "—",
                                                         "old": None, "new": None, "note": None,
                                                         "source": "manual", "id": None})
-            report = changes.compare_change(database_path, change, window_days=window, now=now)
+            try:
+                weather = changes.weather_by_day(fuel_daily() if fuel_daily else None)
+            except Exception:   # pogoda jest dodatkiem: błąd silnika paliwa nie psuje porównania
+                weather = {}
+            report = changes.compare_change(database_path, change, window_days=window, now=now,
+                                            weather=weather)
             report["change"] = _view(change)
             return 200, report
         if method == "POST" and route == "changes":

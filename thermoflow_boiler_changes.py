@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from math import isfinite, sqrt
 from pathlib import Path
 from statistics import mean, pstdev
@@ -28,6 +28,8 @@ MAX_NOTE = 300
 MIN_STABLE_SECONDS = 600       # nowa wartość musi utrzymać się tyle, żeby uznać ją za zmianę
 MIN_DAY_COVERAGE = 0.8         # doba wchodzi do porównania, gdy próbki pokrywają >= 80% doby
 MATCH_TOLERANCE_C = 2.0        # dwie doby są "podobne", gdy średnia zewn. różni się o <= tyle
+MATCH_WIND_KMH = 8.0           # ... i (gdy znamy pogodę) maks. wiatr różni się o <= tyle
+MATCH_SOLAR_MJ = 1.5           # ... i dobowa suma promieniowania różni się o <= tyle (zimą 0,5-4 MJ/m²)
 MIN_MATCHED_DAYS = 3
 MAX_WINDOW_DAYS = 14
 MAX_AUTO_CHANGES = 40
@@ -268,23 +270,79 @@ def _significant(deltas):
     return abs(mean(deltas)) > 2 * spread / sqrt(len(deltas))
 
 
-def compare_around(days, change_day, *, window_days=7, tolerance=MATCH_TOLERANCE_C):
-    """Porównanie dób przed i po zmianie z parowaniem po temperaturze zewnętrznej.
+def weather_by_day(payload):
+    """``{data: {solar_mj, wind_max_kmh}}`` z odpowiedzi ``/api/fuel/daily`` (pole ``days``).
+
+    Zwraca pusty słownik, gdy dane są niedostępne albo mają nieoczekiwany kształt: porównanie
+    wtedy działa tylko po temperaturze, tak jak dotąd.
+    """
+    result = {}
+    entries = payload.get("days") if isinstance(payload, dict) else None
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            day = date.fromisoformat(str(entry.get("day")))
+        except ValueError:
+            continue
+        values = {key: float(entry[key]) for key in ("solar_mj", "wind_max_kmh")
+                  if isinstance(entry.get(key), (int, float)) and not isinstance(entry.get(key), bool)}
+        if values:
+            result[day] = values
+    return result
+
+
+def _weather_close(first, second, wind_tolerance, solar_tolerance):
+    """Doby są zgodne pogodowo, gdy każdy znany w obu dobach czynnik mieści się w tolerancji."""
+    for key, tolerance in (("wind_max_kmh", wind_tolerance), ("solar_mj", solar_tolerance)):
+        a, b = first.get(key), second.get(key)
+        if a is not None and b is not None and abs(a - b) > tolerance:
+            return False
+    return True
+
+
+def compare_around(days, change_day, *, window_days=7, tolerance=MATCH_TOLERANCE_C, weather=None,
+                   wind_tolerance=MATCH_WIND_KMH, solar_tolerance=MATCH_SOLAR_MJ):
+    """Porównanie dób przed i po zmianie z parowaniem po pogodzie.
 
     Doba zmiany jest pomijana (część przed, część po). Dla każdej doby "po" bierzemy doby "przed" o
     średniej zewnętrznej w granicach ``tolerance`` i liczymy różnicę względem ich średniej.
+    Gdy podano ``weather`` (słownik data -> solar_mj / wind_max_kmh), doby muszą też mieć podobny
+    wiatr i nasłonecznienie. Jeśli to daje mniej niż ``MIN_MATCHED_DAYS`` par, wracamy do samej
+    temperatury i zapisujemy to w ``match_basis``.
     """
     window = min(max(int(window_days), 2), MAX_WINDOW_DAYS)
-    before = [d for d in days if change_day - timedelta(days=window) <= d["day"] < change_day]
-    after = [d for d in days if change_day < d["day"] <= change_day + timedelta(days=window)]
+    weather = weather or {}
+    before = [dict(d, **weather.get(d["day"], {}))
+              for d in days if change_day - timedelta(days=window) <= d["day"] < change_day]
+    after = [dict(d, **weather.get(d["day"], {}))
+             for d in days if change_day < d["day"] <= change_day + timedelta(days=window)]
     result = {"before_days": len(before), "after_days": len(after), "metrics": {},
               "outdoor_before_c": _avg([d["outdoor_mean_c"] for d in before]),
-              "outdoor_after_c": _avg([d["outdoor_mean_c"] for d in after])}
-    pairs = []
-    for day in after:
-        near = [b for b in before if abs(b["outdoor_mean_c"] - day["outdoor_mean_c"]) <= tolerance]
-        if near:
-            pairs.append((day, near))
+              "outdoor_after_c": _avg([d["outdoor_mean_c"] for d in after]),
+              "wind_before_kmh": _avg([d["wind_max_kmh"] for d in before if "wind_max_kmh" in d]),
+              "wind_after_kmh": _avg([d["wind_max_kmh"] for d in after if "wind_max_kmh" in d]),
+              "solar_before_mj": _avg([d["solar_mj"] for d in before if "solar_mj" in d]),
+              "solar_after_mj": _avg([d["solar_mj"] for d in after if "solar_mj" in d])}
+
+    def pair_up(strict):
+        found = []
+        for day in after:
+            near = [b for b in before
+                    if abs(b["outdoor_mean_c"] - day["outdoor_mean_c"]) <= tolerance
+                    and (not strict or _weather_close(b, day, wind_tolerance, solar_tolerance))]
+            if near:
+                found.append((day, near))
+        return found
+
+    basis = "temperature"
+    pairs = pair_up(False)
+    if weather:
+        strict_pairs = pair_up(True)
+        if len(strict_pairs) >= MIN_MATCHED_DAYS:
+            pairs, basis = strict_pairs, "temperature_wind_solar"
+    result["match_basis"] = basis
+    result["weather_available"] = bool(weather)
     result["matched_days"] = len(pairs)
     for key, (label, unit, better) in METRICS.items():
         raw_before = _avg([d[key] for d in before if d.get(key) is not None])
@@ -316,8 +374,11 @@ def _avg(values):
     return round(mean(values), 1) if values else None
 
 
-def compare_change(database_path, change, *, window_days=7, now=None, zone=None):
-    """Porównanie dla jednej zmiany (słownik z ``changed_at``), z danych w bazie."""
+def compare_change(database_path, change, *, window_days=7, now=None, zone=None, weather=None):
+    """Porównanie dla jednej zmiany (słownik z ``changed_at``), z danych w bazie.
+
+    ``weather``: opcjonalnie ``weather_by_day(...)``; bez niego parowanie jest tylko po temperaturze.
+    """
     zone = zone or _zone()
     now = int(now if now is not None else time.time())
     window = min(max(int(window_days), 2), MAX_WINDOW_DAYS)
@@ -326,8 +387,13 @@ def compare_change(database_path, change, *, window_days=7, now=None, zone=None)
     end = min(now, int(datetime.combine(change_day + timedelta(days=window + 1),
                                         datetime.min.time(), zone).timestamp()))
     rows = load_setting_rows(database_path, int(start.timestamp()), end)
-    outcome = compare_around(daily_metrics(rows, zone=zone), change_day, window_days=window)
+    outcome = compare_around(daily_metrics(rows, zone=zone), change_day, window_days=window,
+                             weather=weather)
     caveats = ["Wynik doradczy: pogoda, krótka próba i inne zmiany ustawień mieszają obraz."]
+    if not outcome["weather_available"]:
+        caveats.append("Brak danych o wietrze i nasłonecznieniu: doby sparowano tylko po temperaturze.")
+    elif outcome["match_basis"] == "temperature":
+        caveats.append("Za mało dób o podobnym wietrze i nasłonecznieniu: doby sparowano tylko po temperaturze.")
     try:
         others = [c for c in list_manual_changes(database_path,
                                                  since=int(start.timestamp()))
@@ -365,8 +431,14 @@ def format_report(report):
     lines = [f"Zmiana: {change['parameter']} {change.get('old') or '?'} -> {change.get('new') or '?'}"
              f" ({report['change_day']}); okno {report['window_days']} dób po obu stronach",
              f"Doby: przed {report['before_days']}, po {report['after_days']}, "
-             f"sparowane pogodą {report['matched_days']}; zewn. średnio "
-             f"{_comma(report['outdoor_before_c'])} -> {_comma(report['outdoor_after_c'])} °C", ""]
+             f"sparowane pogodą {report['matched_days']} "
+             f"({'temperatura, wiatr, słońce' if report.get('match_basis') == 'temperature_wind_solar' else 'tylko temperatura'}); "
+             f"zewn. średnio {_comma(report['outdoor_before_c'])} -> {_comma(report['outdoor_after_c'])} °C"]
+    if report.get("wind_before_kmh") is not None or report.get("wind_after_kmh") is not None:
+        lines.append(f"Wiatr maks. średnio {_comma(report.get('wind_before_kmh'))} -> "
+                     f"{_comma(report.get('wind_after_kmh'))} km/h; słońce "
+                     f"{_comma(report.get('solar_before_mj'))} -> {_comma(report.get('solar_after_mj'))} MJ/m²")
+    lines.append("")
     for item in report["metrics"].values():
         lines.append(f"  {item['label']:<38} {_comma(item['before']):>6} -> {_comma(item['after']):>6}"
                      f"  surowo {_comma(item['raw_delta']):>6}  po poprawce na pogodę "
@@ -396,6 +468,8 @@ def main(argv=None):
     compare = commands.add_parser("compare", help="Porównanie przed/po dla zmiany")
     compare.add_argument("at", help="czas zmiany jak w 'add --at'")
     compare.add_argument("--window", type=int, default=7)
+    compare.add_argument("--no-weather", action="store_true",
+                         help="paruj doby tylko po temperaturze (bez wiatru i słońca)")
     args = parser.parse_args(argv)
     zone = _zone()
     if not Path(args.db).expanduser().is_file():
@@ -420,9 +494,25 @@ def main(argv=None):
         found = next((c for c in list_changes(args.db, days=365) if abs(c["changed_at"] - when) < 3600),
                      {"changed_at": when, "parameter": "—", "old": None, "new": None,
                       "note": None, "source": "manual", "id": None})
+        weather = {} if args.no_weather else _local_weather()
         print(format_report(compare_change(args.db, {**found, "changed_at": when},
-                                           window_days=args.window)))
+                                           window_days=args.window, weather=weather)))
     return 0
+
+
+def _local_weather(base_url=None, timeout=8):
+    """Wiatr i słońce z lokalnego API (``/api/fuel/daily``); każdy błąd daje pusty wynik."""
+    import os
+    import urllib.request
+
+    base = (base_url or os.getenv("THERMOFLOW_LOCAL_API_URL") or "http://127.0.0.1:8000").rstrip("/")
+    if not base.startswith("http://127.0.0.1") and not base.startswith("http://localhost"):
+        return {}   # CLI nie wysyła zapytań poza maszynę
+    try:
+        with urllib.request.urlopen(f"{base}/api/fuel/daily?days=60", timeout=timeout) as response:
+            return weather_by_day(json.loads(response.read().decode("utf-8")))
+    except Exception:
+        return {}
 
 
 if __name__ == "__main__":

@@ -90,6 +90,25 @@ class BoilerApiTests(unittest.TestCase):
                                token=TOKEN, now=1_796_600_000, fuel_daily=lambda: None)
         self.assertEqual(status, 503)
 
+    def test_compare_uses_wind_and_sun_when_available_and_survives_a_broken_source(self):
+        def compare(fuel_daily):
+            return api.handle("GET", api.PREFIX + "compare", {"at": [str(T0)]}, {}, b"",
+                              database_path=self.db, token=TOKEN, now=T0 + 3600, fuel_daily=fuel_daily)
+
+        status, body = compare(lambda: {"days": [{"day": "2026-12-05", "solar_mj": 1.5, "wind_max_kmh": 12.0}]})
+        self.assertEqual(status, 200)
+        self.assertTrue(body["weather_available"])
+        self.assertIn("match_basis", body)
+
+        def broken():
+            raise RuntimeError("silnik paliwa niedostępny")
+
+        for source in (broken, lambda: None, None):
+            status, body = compare(source)
+            self.assertEqual(status, 200)
+            self.assertFalse(body["weather_available"])
+            self.assertEqual(body["match_basis"], "temperature")
+
     def test_bad_input_is_a_400_not_a_500(self):
         headers = {"X-Api-Token": TOKEN}
         for body in (b"nie json", b"[1]", json.dumps({"parameter": ""}).encode(),
