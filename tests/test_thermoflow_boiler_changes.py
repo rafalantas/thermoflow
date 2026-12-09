@@ -178,6 +178,51 @@ class ComparisonTests(unittest.TestCase):
         after = span((1, 2, 3), 5.0)
         self.assertEqual(changes.compare_around(before + after, CHANGE)["matched_days"], 0)
 
+    def test_wind_and_sun_keep_windy_days_apart_from_calm_ones(self):
+        # ta sama temperatura; "przed" ma spokojne doby (mało rozpaleń) i wietrzne (dużo rozpaleń)
+        calm = [day_entry(CHANGE - timedelta(days=d), 0.0, ignitions_per_day=4.0) for d in (1, 2, 3)]
+        windy = [day_entry(CHANGE - timedelta(days=d), 0.0, ignitions_per_day=9.0) for d in (4, 5, 6)]
+        after = span((1, 2, 3), 0.0, ignitions_per_day=9.0)          # po zmianie wietrznie
+        weather = {CHANGE - timedelta(days=d): {"wind_max_kmh": 5.0, "solar_mj": 1.0} for d in (1, 2, 3)}
+        weather |= {CHANGE - timedelta(days=d): {"wind_max_kmh": 25.0, "solar_mj": 1.0} for d in (4, 5, 6)}
+        weather |= {CHANGE + timedelta(days=d): {"wind_max_kmh": 26.0, "solar_mj": 1.2} for d in (1, 2, 3)}
+        temperature_only = changes.compare_around(calm + windy + after, CHANGE)
+        with_weather = changes.compare_around(calm + windy + after, CHANGE, weather=weather)
+        self.assertEqual(temperature_only["match_basis"], "temperature")
+        self.assertEqual(temperature_only["metrics"]["ignitions_per_day"]["weather_adjusted_delta"], 2.5)
+        self.assertEqual(with_weather["match_basis"], "temperature_wind_solar")
+        self.assertEqual(with_weather["metrics"]["ignitions_per_day"]["weather_adjusted_delta"], 0.0)
+        self.assertEqual(with_weather["metrics"]["ignitions_per_day"]["verdict"], "bez wyraźnej zmiany")
+        self.assertEqual(with_weather["wind_before_kmh"], 15.0)
+        self.assertEqual(with_weather["wind_after_kmh"], 26.0)
+
+    def test_falls_back_to_temperature_when_wind_and_sun_leave_too_few_days(self):
+        before = span((-1, -2, -3), 0.0)
+        after = span((1, 2, 3), 0.0)
+        weather = {CHANGE - timedelta(days=d): {"wind_max_kmh": 5.0, "solar_mj": 1.0} for d in (1, 2, 3)}
+        weather |= {CHANGE + timedelta(days=d): {"wind_max_kmh": 30.0, "solar_mj": 1.0} for d in (1, 2, 3)}
+        result = changes.compare_around(before + after, CHANGE, weather=weather)
+        self.assertEqual((result["match_basis"], result["matched_days"]), ("temperature", 3))
+
+    def test_missing_weather_for_a_day_does_not_block_pairing(self):
+        before = span((-1, -2, -3), 0.0)
+        after = span((1, 2, 3), 0.0)
+        weather = {CHANGE + timedelta(days=1): {"wind_max_kmh": 5.0}}      # reszta doby bez danych
+        result = changes.compare_around(before + after, CHANGE, weather=weather)
+        self.assertEqual(result["matched_days"], 3)
+
+    def test_weather_by_day_reads_the_fuel_daily_payload_and_ignores_bad_entries(self):
+        payload = {"days": [{"day": "2026-12-05", "solar_mj": 1.5, "wind_max_kmh": 12.0},
+                            {"day": "2026-12-06", "solar_mj": None, "wind_max_kmh": 9.0},
+                            {"day": "nie-data", "solar_mj": 1.0},
+                            {"day": "2026-12-07", "solar_mj": True},
+                            "śmieć", {"day": "2026-12-08"}]}
+        self.assertEqual(changes.weather_by_day(payload),
+                         {date(2026, 12, 5): {"solar_mj": 1.5, "wind_max_kmh": 12.0},
+                          date(2026, 12, 6): {"wind_max_kmh": 9.0}})
+        for broken in (None, [], {"days": "x"}, {}):
+            self.assertEqual(changes.weather_by_day(broken), {})
+
 
 def real_payload(ts, fire, co, outdoor, setpoint=70.0):
     return {"data": {"fire": fire, "boiler_power_kw": 6.0 if fire else 0.0,

@@ -198,7 +198,7 @@ Wynik jest doradczy: wskazuje zależności, nie dowodzi przyczyny (pogoda, krót
 
 Każdą zmianę ustawienia w sterowniku warto zapisać, żeby system sam porównał pracę kotła przed i po. Wpisy ręczne trafiają do tabeli `boiler_setting_changes` (migracja `007`; po wdrożeniu: `python -m thermoflow_db_admin <baza> migrate`). Zmiany widoczne w telemetrii (zadana CO i CWU, histerezy) są wykrywane przy odczycie i nie są zapisywane. Zadanej zaworu i temperatury pokoju nie traktujemy jako zmian, bo zmieniają się same (krzywa pogodowa, tygodniówka).
 
-Porównanie bierze pełne doby z okna (domyślnie 7 dób po obu stronach), pomija dobę zmiany i **paruje doby o podobnej temperaturze zewnętrznej** (różnica do 2 °C), żeby nie przypisać ustawieniu efektu pogody. Ocenę ("poprawa", "pogorszenie", "bez wyraźnej zmiany") podaje dopiero od 3 sparowanych dób, a ostrzega o innych zmianach z dziennika w tym samym oknie.
+Porównanie bierze pełne doby z okna (domyślnie 7 dób po obu stronach), pomija dobę zmiany i **paruje doby o podobnej pogodzie**, żeby nie przypisać ustawieniu efektu pogody: temperatura zewnętrzna do 2 °C, a gdy silnik paliwa podaje dobowe dane Open-Meteo, także maksymalny wiatr do 8 km/h i suma promieniowania do 1,5 MJ/m². Jeśli wiatr i słońce zostawiają mniej niż 3 pary, porównanie wraca do samej temperatury (`match_basis` w odpowiedzi i uwaga w raporcie). Brak danych o pogodzie albo błąd Open-Meteo niczego nie psuje, bo porównanie działa wtedy tylko po temperaturze. Ocenę ("poprawa", "pogorszenie", "bez wyraźnej zmiany") podaje dopiero od 3 sparowanych dób, a ostrzega o innych zmianach z dziennika w tym samym oknie.
 
 | Ścieżka | Opis |
 | --- | --- |
@@ -218,7 +218,11 @@ Przeglądarka nie dostaje tokena, więc zapis robi administrator: curl z tokenem
 ```bash
 docker exec thermoflow-dashboard-api python -m thermoflow_boiler_changes add "Min. moc kotła" --old 30 --new 20 --at "2026-12-04 19:10"
 docker exec thermoflow-dashboard-api python -m thermoflow_boiler_changes compare "2026-12-04 19:10"
+# tylko po temperaturze, bez wiatru i słońca:
+docker exec thermoflow-dashboard-api python -m thermoflow_boiler_changes compare "2026-12-04 19:10" --no-weather
 ```
+
+CLI bierze wiatr i słońce z lokalnego API (`http://127.0.0.1:8000/api/fuel/daily`, zmienna `THERMOFLOW_LOCAL_API_URL`, tylko adresy lokalne). Gdy API nie odpowiada, liczy po samej temperaturze.
 
 
 ## Struktura repozytorium
