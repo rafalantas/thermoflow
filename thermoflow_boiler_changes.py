@@ -19,6 +19,7 @@ from pathlib import Path
 from statistics import mean, pstdev
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from thermoflow_boiler_house import house_metrics
 from thermoflow_boiler_regime import SOURCE, summarize, _row
 from thermoflow_payload_codec import decode_text
 from thermoflow_store import SQLiteStore
@@ -55,7 +56,15 @@ METRICS = {
     "stage_le9_pct": ("Udział stopnia do 9 kW w pracy", "%", None),
     "co_at_shutdown_median_c": ("CO przy gaśnięciu (mediana)", "°C", None),
     "off_gap_median_min": ("Przerwa między cyklami (mediana)", "min", None),
+    # Dom ze stref Fibaro (thermoflow_boiler_house): ocena zmian nie opiera się tylko na kotle.
+    "house_gap_mean_k": ("Dom: średnia (strefa − zadana)", "K", None),
+    "house_night_gap_mean_k": ("Dom nocą 0-6: średnia (strefa − zadana)", "K", None),
+    "zones_cold_pct": ("Strefy zimniejsze o >0,5 K (udział czasu)", "%", "lower"),
+    "zones_warm_pct": ("Strefy cieplejsze o >1 K (udział czasu)", "%", "lower"),
+    "heads_demand_pct": ("Głowice żądające ciepła", "%", None),
 }
+HOUSE_KEYS = ("house_gap_mean_k", "house_night_gap_mean_k", "zones_cold_pct", "zones_warm_pct",
+              "heads_demand_pct")
 
 
 def _zone():
@@ -217,9 +226,13 @@ def list_changes(database_path, *, days=60, now=None):
 
 # ---------------------------------------------------------------- porównanie przed i po
 
-def daily_metrics(rows, *, zone=None, min_coverage=MIN_DAY_COVERAGE):
-    """Metryki reżimu osobno dla każdej doby lokalnej; tylko doby z dostatecznym pokryciem."""
+def daily_metrics(rows, *, zone=None, min_coverage=MIN_DAY_COVERAGE, house=None):
+    """Metryki reżimu osobno dla każdej doby lokalnej; tylko doby z dostatecznym pokryciem.
+
+    ``house``: opcjonalnie ``{date: metryki domu}`` z ``thermoflow_boiler_house`` (strefy Fibaro).
+    """
     zone = zone or _zone()
+    house = house or {}
     by_day = {}
     for row in rows:
         by_day.setdefault(datetime.fromtimestamp(row["ts"], zone).date(), []).append(row)
@@ -234,6 +247,7 @@ def daily_metrics(rows, *, zone=None, min_coverage=MIN_DAY_COVERAGE):
         flat["stage_le9_pct"] = (summary.get("stage_share_pct") or {}).get("le9")
         flat["day"] = day
         flat["outdoor_mean_c"] = summary["outdoor_mean_c"]
+        flat.update({key: value for key, value in (house.get(day) or {}).items() if key in HOUSE_KEYS})
         days.append(flat)
     return days
 
@@ -387,9 +401,12 @@ def compare_change(database_path, change, *, window_days=7, now=None, zone=None,
     end = min(now, int(datetime.combine(change_day + timedelta(days=window + 1),
                                         datetime.min.time(), zone).timestamp()))
     rows = load_setting_rows(database_path, int(start.timestamp()), end)
-    outcome = compare_around(daily_metrics(rows, zone=zone), change_day, window_days=window,
+    house = house_metrics(database_path, int(start.timestamp()), end, zone)
+    outcome = compare_around(daily_metrics(rows, zone=zone, house=house), change_day, window_days=window,
                              weather=weather)
     caveats = ["Wynik doradczy: pogoda, krótka próba i inne zmiany ustawień mieszają obraz."]
+    if not house:
+        caveats.append("Brak danych ze stref Fibaro: ocena opiera się tylko na pracy kotła.")
     if not outcome["weather_available"]:
         caveats.append("Brak danych o wietrze i nasłonecznieniu: doby sparowano tylko po temperaturze.")
     elif outcome["match_basis"] == "temperature":
@@ -403,6 +420,9 @@ def compare_change(database_path, change, *, window_days=7, now=None, zone=None,
     for other in others[:3]:
         when = datetime.fromtimestamp(other["changed_at"], zone).strftime("%d.%m %H:%M")
         caveats.append(f"W oknie była też zmiana: {other['parameter']} ({when}); wynik mogą mieszać oba.")
+    if any("podajnika" in str(other.get("parameter", "")).lower() for other in others + [change]):
+        caveats.append("Zmiana wydajności podajnika przeskalowała wyświetlaną moc (stopnie w kW), więc "
+                       "udział stopnia do 9 kW nie jest porównywalny przez granicę tej zmiany.")
     if outcome["after_days"] < MIN_MATCHED_DAYS:
         caveats.append(f"Po zmianie jest dopiero {outcome['after_days']} pełnych dób; "
                        f"ocena od {MIN_MATCHED_DAYS}.")
