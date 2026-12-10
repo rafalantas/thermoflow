@@ -69,6 +69,41 @@ class FuelPlanningTests(unittest.TestCase):
             result = fuel._planning_forecast(self.model, None, self.forecast, self.now, history)
         self.assertEqual(result["season_detection"]["start"], "2026-10-08")
 
+    def plan_with_daily_model(self, forecast_wind):
+        daily_model = {"status": "aktywny", "terms": ["hdd_lag", "solar", "wind_hdd_lag"],
+                       "balance_temp": 15.0, "base_kg_per_day": 10.0, "kg_per_hdd": 2.0,
+                       "kg_per_solar_mj": -1.0, "kg_per_wind_hdd": 5.0,
+                       "rmse_loo_kg_per_day": 6.0, "wind_range_kmh": [5.0, 25.0]}
+        with patch.object(fuel, "_climate_monthly", return_value=self.climate), \
+             patch.object(fuel, "_weather", return_value={"solar_mj": 1.0, "wind_max_kmh": forecast_wind}), \
+             patch.object(fuel, "_om_offset", return_value={"offset": 0.0}):
+            return fuel._planning_forecast(self.model, daily_model, self.forecast, self.now, {})
+
+    def test_today_and_week_get_an_error_band_from_the_daily_model(self):
+        result = self.plan_with_daily_model(15.0)
+        today, week = result["today"], result["week"]
+        self.assertEqual((today["kg_low"], today["kg_high"]), (round(today["kg"] - 6.0, 1), round(today["kg"] + 6.0, 1)))
+        spread = round(6.0 * 7 ** 0.5, 1)
+        self.assertAlmostEqual(week["kg_high"], week["kg"] + spread, delta=0.1)
+        self.assertFalse(week["low_confidence"])
+        self.assertNotIn("kg_low", result["month"])          # miesiąc i sezon opierają się na normach klimatu
+        self.assertNotIn("kg_low", result["season"])
+        self.assertEqual(result["daily"][0]["kg_low"], round(result["daily"][0]["kg"] - 6.0, 1))
+
+    def test_wind_beyond_the_training_range_is_marked_as_less_certain(self):
+        result = self.plan_with_daily_model(32.0)             # trening kończył się na 25 km/h
+        self.assertIn("32 km/h", result["daily"][0]["low_confidence"])
+        self.assertTrue(result["today"]["low_confidence"])
+        self.assertTrue(result["week"]["low_confidence"])
+
+    def test_without_the_daily_model_there_is_no_band(self):
+        with patch.object(fuel, "_climate_monthly", return_value=self.climate), \
+             patch.object(fuel, "_weather", return_value={"solar_mj": 5.0, "wind_max_kmh": 15.0}), \
+             patch.object(fuel, "_om_offset", return_value={"offset": 0.0}):
+            result = fuel._planning_forecast(self.model, None, self.forecast, self.now, {})
+        self.assertNotIn("kg_low", result["today"])
+        self.assertNotIn("kg_low", result["daily"][0])
+
     def test_planning_requires_house_model(self):
         result = fuel._planning_forecast(None, None, [], self.now, {})
         self.assertEqual(result["status"], "unavailable")

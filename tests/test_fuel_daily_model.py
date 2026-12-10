@@ -54,6 +54,15 @@ class DailyModelExtractionTests(unittest.TestCase):
         self.assertIs(second, first)
         self.assertEqual(len(self.base_calls), calls + 1)
 
+    def test_model_reports_the_weather_range_it_was_trained_on(self):
+        rows = self.rows(30)
+        rows[3]["wind_max_kmh"] = 24.94
+        rows[5]["wind_max_kmh"] = 3.0
+        rows[7]["solar_mj"] = 0.25
+        model = self.call(rows)
+        self.assertEqual(model["wind_range_kmh"], [3.0, 24.9])
+        self.assertEqual(model["solar_range_mj"], [0.25, 4.0])
+
     def test_temporary_counter_days_are_excluded(self):
         rows = self.rows(30)
         for row in rows[:5]:

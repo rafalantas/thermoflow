@@ -128,6 +128,9 @@ def planning_forecast(model: dict, daily_model, forecast: list, now: datetime,
             return {"status": "unavailable", "message": "Niekompletne dane pogodowe do prognozy"}
         temperatures[day] = (temperature, solar, wind, source)
 
+    active = bool(daily_model and daily_model.get("status") == "aktywny")
+    error = daily_model.get("rmse_loo_kg_per_day") if active else None
+    wind_range = daily_model.get("wind_range_kmh") if active else None
     rows, previous = [], known_temps.get(today - timedelta(days=1))
     for offset in range((horizon - today).days + 1):
         day = today + timedelta(days=offset)
@@ -145,25 +148,40 @@ def planning_forecast(model: dict, daily_model, forecast: list, now: datetime,
             )
         else:
             kg = predict_kg_per_day(model, temperature)
-        rows.append({"day": day.isoformat(), "kg": max(0.0, kg),
-                     "t_mean": temperature, "source": source})
+        row = {"day": day.isoformat(), "kg": max(0.0, kg),
+               "t_mean": temperature, "source": source}
+        if error is not None:
+            row["kg_low"] = round(max(0.0, row["kg"] - error), 1)
+            row["kg_high"] = round(row["kg"] + error, 1)
+            if (wind_range and wind is not None and wind > wind_range[1] * 1.1
+                    and source == "prognoza Open-Meteo"):
+                # Wiatr silniejszy niż w danych uczących: model ekstrapoluje, szacunek jest mniej pewny.
+                row["low_confidence"] = (f"wiatr {wind:.0f} km/h poza zakresem uczenia "
+                                         f"(do {wind_range[1]:.0f} km/h)")
+        rows.append(row)
         previous = temperature
 
-    def total(start: date, end: date):
+    def total(start: date, end: date, band: bool = False):
         selected = [row for row in rows if start <= date.fromisoformat(row["day"]) <= end]
         kg = sum(row["kg"] for row in selected)
-        return {
+        result = {
             "from": start.isoformat(), "to": end.isoformat(), "days": len(selected),
             "kg": round(kg, 1), "bags_15kg": int((kg + 14.999) // 15),
             "average_kg_day": round(kg / len(selected), 2) if selected else None,
         }
+        if band and error is not None and selected:
+            # Błędy kolejnych dób dodają się jak niezależne, więc pierwiastek z liczby dób.
+            spread = error * len(selected) ** 0.5
+            result["kg_low"], result["kg_high"] = round(max(0.0, kg - spread), 1), round(kg + spread, 1)
+            result["low_confidence"] = any(row.get("low_confidence") for row in selected)
+        return result
 
     return {
         # The response is public: it carries only the display label, never coordinates.
         "status": "ready", "location": location,
         "weather": "prognoza 7 dni + średnie miesięczne z 5 lat",
         "climate_years": climate_years, "generated_at": now.isoformat(),
-        "today": total(today, today), "week": total(today, today + timedelta(days=6)),
+        "today": total(today, today, True), "week": total(today, today + timedelta(days=6), True),
         "month": total(today, month_end), "season": total(max(today, season_start), season_end),
         "season_detection": {"start": season_start.isoformat(), "end": season_end.isoformat(), "method": "temperature_history_and_climate" if season_start_detected and season_end_detected else ("climate_normals" if season_end_detected else "calendar_fallback"), "balance_temp": balance_temp},
         "daily": rows[:7],

@@ -75,6 +75,11 @@ def fit_daily_model(rows: list, *, cache: dict, active_base, min_days: int,
         "rmse_kg_per_day": round(best["rmse"], 1),
         "rmse_loo_kg_per_day": round(best["rmse_loo"], 1),
         "rmse_loo_temperature_only": round(baseline["rmse_loo"], 1),
+        # Zakres pogody w danych uczących: poza nim prognoza jest ekstrapolacją (niższa pewność).
+        "wind_range_kmh": [round(min(r["wind_max_kmh"] for r in usable), 1),
+                           round(max(r["wind_max_kmh"] for r in usable), 1)],
+        "solar_range_mj": [round(min(r["solar_mj"] for r in usable), 2),
+                           round(max(r["solar_mj"] for r in usable), 2)],
         "candidates": [{"terms": r["terms"], "rmse_loo_kg_per_day": round(r["rmse_loo"], 2)} for r in results],
     }
     cache.update(key=key, data=data)

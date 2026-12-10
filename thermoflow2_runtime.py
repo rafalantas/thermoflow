@@ -1038,6 +1038,7 @@ def _daily_impl(query: dict) -> dict:
         "daily_rows": _daily_rows,
         "fit_daily_model": _fit_daily_model,
         "predict_kg_per_day": _predict_kg_per_day,
+        "predict_daily": _predict_daily,
         "telemetry_state": build_telemetry_state,
     })
 
