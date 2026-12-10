@@ -20,11 +20,21 @@ def build_daily(query: dict, deps: dict) -> dict:
         rows, counter = deps["daily_rows"](days)
         daily_model = deps["fit_daily_model"](rows)
 
+    predict_daily = deps.get("predict_daily")
+    use_daily = bool(predict_daily and daily_model and daily_model.get("status") == "aktywny")
     for row in rows:
         if model and row["t_mean"] is not None:
             row["model_kg"] = round(deps["predict_kg_per_day"](model, row["t_mean"]), 1)
             if row["kg_counter"] is not None:
                 row["residual_kg"] = round(row["kg_counter"] - row["model_kg"], 1)
+        if use_daily:
+            # Model dobowy widzi bezwładność, słońce i wiatr, więc to on mówi, co jest "normalne".
+            hdd = row.get("hdd_lag") if "hdd_lag" in daily_model.get("terms", []) else row.get("hdd")
+            if hdd is not None:
+                row["daily_model_kg"] = round(
+                    predict_daily(daily_model, hdd, row.get("solar_mj"), row.get("wind_max_kmh")), 1)
+                if row["kg_counter"] is not None:
+                    row["daily_residual_kg"] = round(row["kg_counter"] - row["daily_model_kg"], 1)
 
     telemetry = deps["telemetry_state"](rows)
     return {
