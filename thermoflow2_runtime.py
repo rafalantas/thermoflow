@@ -975,6 +975,23 @@ def _summary_build() -> dict:
         return _summary_build_impl()
 
 
+def _forecast_error_kg(rows):
+    """Typowy błąd prognozy na następną dobę z archiwum wobec licznika (None, gdy za mało dób)."""
+    import os
+    from datetime import time as day_time
+    from fuel_prediction_accuracy import PRIMARY_BAND, build_accuracy, read_forecast_archive
+    today = datetime.now(TZ).date()
+    start = int(datetime.combine(today - timedelta(days=31), day_time.min, tzinfo=TZ).timestamp())
+    end = int(datetime.combine(today, day_time.min, tzinfo=TZ).timestamp())
+    archive = read_forecast_archive(
+        os.getenv("THERMOFLOW_DB_PATH", "/var/lib/thermoflow/thermoflow.sqlite3"), start=start, end=end)
+    band = build_accuracy(rows, archive, tz=TZ, today=today, days=30)["bands"][PRIMARY_BAND]
+    if band["days"] < 7 or not band["mae_kg"]:
+        return None
+    # Dla błędu o rozkładzie zbliżonym do normalnego RMSE ≈ 1,25 × średni błąd bezwzględny.
+    return {"kg": round(1.25 * band["mae_kg"], 1), "days": band["days"]}
+
+
 def _summary_build_impl() -> dict:
     from fuel_summary_service import build_summary
     return build_summary({
@@ -988,6 +1005,7 @@ def _summary_build_impl() -> dict:
         "forecast": _forecast,
         "daily_rows": _daily_rows,
         "fit_daily_model": _fit_daily_model,
+        "forecast_error_kg": _forecast_error_kg,
         "refill_ai_rows": _refill_ai_rows,
         "fuel_error": FuelError,
         "ai_evaluate": fuel_ai.evaluate,

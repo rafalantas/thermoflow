@@ -187,3 +187,42 @@ def planning_forecast(model: dict, daily_model, forecast: list, now: datetime,
         "daily": rows[:7],
         "note": "Orientacyjnie; po 7 dniach używane są średnie klimatyczne. Worki zaokrąglone w górę do 15 kg.",
     }
+
+
+def widen_bands(planning: dict, error_kg, basis: str | None = None) -> dict:
+    """Widen the plan's error bands to the error that past forecasts really had.
+
+    ``error_kg`` is the typical day-ahead error measured on archived forecasts judged against
+    the counter (see ``fuel_prediction_accuracy``). It includes weather-forecast error and
+    model misfit, which the daily model's own leave-one-out error does not. Each band keeps
+    the wider of the two, so this can only make the plan more honest, never more confident.
+    Mutates and returns ``planning``; anything that is not a ready plan is returned untouched.
+    """
+    if not isinstance(planning, dict) or planning.get("status") != "ready":
+        return planning
+    try:
+        error = float(error_kg)
+    except (TypeError, ValueError):
+        return planning
+    if not error > 0:
+        return planning
+
+    def widen(item, half_width):
+        kg = item.get("kg")
+        if kg is None:
+            return
+        existing = max(0.0, (item.get("kg_high") or kg) - kg)
+        half = max(existing, half_width)
+        item["kg_low"], item["kg_high"] = round(max(0.0, kg - half), 1), round(kg + half, 1)
+
+    for row in planning.get("daily") or []:
+        widen(row, error)
+    if isinstance(planning.get("today"), dict):
+        widen(planning["today"], error)
+    week = planning.get("week")
+    if isinstance(week, dict) and week.get("days"):
+        widen(week, error * week["days"] ** 0.5)   # kolejne doby: błędy dodają się jak niezależne
+    planning["band_error_kg"] = round(error, 1)
+    if basis:
+        planning["band_basis"] = basis
+    return planning

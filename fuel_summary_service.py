@@ -94,6 +94,17 @@ def build_summary(deps: dict) -> dict:
         deps["hopper_reserve_percent"],
     )
     planning = deps["planning_forecast"](model, daily_model, forecast, now, known_temps)
+    measured = deps.get("forecast_error_kg")
+    if callable(measured):
+        try:
+            # Widełki planu nie mogą być węższe niż błąd, jaki prognozy realnie miały w ostatnich dobach.
+            error = measured(daily_rows)
+            if error:
+                from fuel_planning import widen_bands
+                widen_bands(planning, error["kg"],
+                            f"Typowy błąd prognoz z ostatnich {error['days']} dób (porównanie z licznikiem)")
+        except Exception:
+            pass   # opcjonalne: nie może przerwać podsumowania
     telemetry = deps["telemetry_state"](daily_rows)
 
     forecast_rows = []
