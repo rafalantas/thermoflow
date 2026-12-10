@@ -115,6 +115,31 @@ class SummaryServiceTests(unittest.TestCase):
         self.assertEqual(calls[0][1], (5.0, 2.0, True, False, 3.0))
 
 
+    def ready_plan(self):
+        return {"status": "ready", "today": {"kg": 60.0, "days": 1}, "week": {"kg": 420.0, "days": 7},
+                "daily": [{"day": "2026-11-20", "kg": 60.0}]}
+
+    def test_plan_bands_are_widened_to_the_measured_forecast_error(self):
+        deps, _, _ = self.dependencies(
+            planning_forecast=lambda *args: self.ready_plan(),
+            forecast_error_kg=lambda rows: {"kg": 13.5, "days": 13})
+        planning = build_summary(deps)["planning"]
+        self.assertEqual((planning["today"]["kg_low"], planning["today"]["kg_high"]), (46.5, 73.5))
+        self.assertEqual(planning["daily"][0]["kg_high"], 73.5)
+        self.assertEqual(planning["week"]["kg_high"], round(420.0 + 13.5 * 7 ** 0.5, 1))
+        self.assertIn("13 dób", planning["band_basis"])
+
+    def test_measuring_the_error_is_optional_and_never_breaks_the_summary(self):
+        def broken(rows):
+            raise RuntimeError("archiwum niedostępne")
+        for hook in (broken, lambda rows: None):
+            deps, _, _ = self.dependencies(planning_forecast=lambda *args: self.ready_plan(),
+                                           forecast_error_kg=hook)
+            planning = build_summary(deps)["planning"]
+            self.assertNotIn("kg_low", planning["today"])
+        deps, _, _ = self.dependencies(planning_forecast=lambda *args: self.ready_plan())
+        self.assertNotIn("band_basis", build_summary(deps)["planning"])
+
     def test_forecast_weather_is_loaded_once_per_day(self):
         from datetime import date, timedelta
         deps, _, _ = self.dependencies()

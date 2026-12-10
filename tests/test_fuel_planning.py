@@ -3,6 +3,7 @@ from datetime import date, datetime
 from unittest.mock import patch
 
 import fuel
+import fuel_planning
 
 
 class FuelPlanningTests(unittest.TestCase):
@@ -103,6 +104,44 @@ class FuelPlanningTests(unittest.TestCase):
             result = fuel._planning_forecast(self.model, None, self.forecast, self.now, {})
         self.assertNotIn("kg_low", result["today"])
         self.assertNotIn("kg_low", result["daily"][0])
+
+    def test_widen_bands_keeps_the_wider_of_model_and_measured_error(self):
+        plan = self.plan_with_daily_model(15.0)                    # błąd modelu 6 kg
+        before_week = dict(plan["week"])
+        fuel_planning.widen_bands(plan, 13.5, "podstawa")
+        self.assertEqual(plan["today"]["kg_high"], round(plan["today"]["kg"] + 13.5, 1))
+        self.assertEqual(plan["daily"][3]["kg_low"], round(plan["daily"][3]["kg"] - 13.5, 1))
+        self.assertGreater(plan["week"]["kg_high"] - plan["week"]["kg"],
+                           before_week["kg_high"] - before_week["kg"])
+        self.assertEqual((plan["band_error_kg"], plan["band_basis"]), (13.5, "podstawa"))
+        narrower = self.plan_with_daily_model(15.0)
+        fuel_planning.widen_bands(narrower, 2.0)                    # węższy błąd nie zwęża widełek
+        self.assertEqual(narrower["today"]["kg_high"], round(narrower["today"]["kg"] + 6.0, 1))
+
+    def test_widen_bands_works_without_the_daily_model_and_ignores_bad_input(self):
+        with patch.object(fuel, "_climate_monthly", return_value=self.climate), \
+             patch.object(fuel, "_weather", return_value={"solar_mj": 5.0, "wind_max_kmh": 15.0}), \
+             patch.object(fuel, "_om_offset", return_value={"offset": 0.0}):
+            plan = fuel._planning_forecast(self.model, None, self.forecast, self.now, {})
+        fuel_planning.widen_bands(plan, 10.0)
+        self.assertEqual(plan["today"]["kg_high"], round(plan["today"]["kg"] + 10.0, 1))
+        for bad in (None, 0, -3, "x", float("nan")):
+            untouched = {"status": "ready", "today": {"kg": 5.0, "days": 1}}
+            self.assertEqual(fuel_planning.widen_bands(untouched, bad), {"status": "ready", "today": {"kg": 5.0, "days": 1}})
+        self.assertEqual(fuel_planning.widen_bands({"status": "unavailable"}, 9.0), {"status": "unavailable"})
+        self.assertIsNone(fuel_planning.widen_bands(None, 9.0))
+
+    def test_measured_forecast_error_needs_a_week_of_scored_days(self):
+        def accuracy(days, mae):
+            return {"bands": {"day_ahead": {"days": days, "mae_kg": mae}}}
+
+        with patch("fuel_prediction_accuracy.read_forecast_archive", return_value={}):
+            with patch("fuel_prediction_accuracy.build_accuracy", return_value=accuracy(13, 10.8)):
+                self.assertEqual(fuel._forecast_error_kg([]), {"kg": 13.5, "days": 13})
+            with patch("fuel_prediction_accuracy.build_accuracy", return_value=accuracy(6, 10.8)):
+                self.assertIsNone(fuel._forecast_error_kg([]))
+            with patch("fuel_prediction_accuracy.build_accuracy", return_value=accuracy(20, None)):
+                self.assertIsNone(fuel._forecast_error_kg([]))
 
     def test_planning_requires_house_model(self):
         result = fuel._planning_forecast(None, None, [], self.now, {})
