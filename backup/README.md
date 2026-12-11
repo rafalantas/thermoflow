@@ -35,7 +35,7 @@ Set these stack environment variables:
 | `R2_SECRET_ACCESS_KEY` | yes | R2 S3 secret |
 | `R2_BUCKET` | no | `thermoflow-backups` |
 | `RESTIC_PASSWORD` | yes | Strong unique encryption password |
-| `LOCAL_RETENTION_HOURS` | no | `48` |
+| `LOCAL_RETENTION_HOURS` | no | `24` (kopie zdalne w R2 są robione co noc, więc lokalne służą tylko do szybkiego odtworzenia) |
 | `OFFSITE_RETENTION_DAYS` | no | `90` |
 | `OFFSITE_HOUR` | no | `2` |
 | `OFFSITE_MINUTE` | no | `30` |

@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 SOURCE_DB = Path(os.getenv("SOURCE_DB", "/source/thermoflow.sqlite3"))
 BACKUP_DIR = Path(os.getenv("BACKUP_DIR", "/backups"))
 TIMEZONE = os.getenv("TZ", "Europe/Warsaw")
-LOCAL_RETENTION_HOURS = int(os.getenv("LOCAL_RETENTION_HOURS", "48"))
+LOCAL_RETENTION_HOURS = int(os.getenv("LOCAL_RETENTION_HOURS", "24"))
 OFFSITE_RETENTION_DAYS = int(os.getenv("OFFSITE_RETENTION_DAYS", "90"))
 OFFSITE_HOUR = int(os.getenv("OFFSITE_HOUR", "2"))
 OFFSITE_MINUTE = int(os.getenv("OFFSITE_MINUTE", "30"))
@@ -286,7 +286,9 @@ def upload_offsite(snapshot: Path) -> None:
 def cleanup_local() -> None:
     cutoff = now().timestamp() - LOCAL_RETENTION_HOURS * 3600
     removed = 0
-    for path in BACKUP_DIR.glob("thermoflow-hourly-*.sqlite3"):
+    # razem z plikami -wal/-shm, które SQLite zostawia po kopii (inaczej zostają bez właściciela)
+    for path in (p for suffix in ("", "-wal", "-shm")
+                 for p in BACKUP_DIR.glob(f"thermoflow-hourly-*.sqlite3{suffix}")):
         try:
             if path.stat().st_mtime < cutoff:
                 path.unlink()
