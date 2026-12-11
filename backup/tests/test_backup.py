@@ -76,6 +76,24 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(backup.next_hourly(current).hour, 11)
         self.assertEqual(backup.next_offsite(current).hour, backup.OFFSITE_HOUR)
 
+    def test_local_retention_removes_expired_snapshots_with_their_wal_and_shm(self):
+        self.backups.mkdir(parents=True, exist_ok=True)
+        now = datetime(2026, 12, 11, 15, 0, tzinfo=ZoneInfo("Europe/Warsaw")).timestamp()
+        old, fresh = now - 25 * 3600, now - 23 * 3600
+        for name, stamp in (("thermoflow-hourly-old.sqlite3", old), ("thermoflow-hourly-old.sqlite3-wal", old),
+                            ("thermoflow-hourly-old.sqlite3-shm", old), ("thermoflow-hourly-new.sqlite3", fresh),
+                            ("thermoflow-hourly-new.sqlite3-wal", fresh), ("inna-nazwa.sqlite3", old)):
+            path = self.backups / name
+            path.write_bytes(b"x")
+            os.utime(path, (stamp, stamp))
+        with patch.object(backup, "now", return_value=datetime.fromtimestamp(now, ZoneInfo("Europe/Warsaw"))):
+            backup.cleanup_local()
+        self.assertEqual(sorted(p.name for p in self.backups.iterdir()),
+                         ["inna-nazwa.sqlite3", "thermoflow-hourly-new.sqlite3", "thermoflow-hourly-new.sqlite3-wal"])
+
+    def test_default_local_retention_is_24_hours(self):
+        self.assertEqual(backup.LOCAL_RETENTION_HOURS, 24)
+
     def test_config_rejects_invalid_retention(self):
         with patch.object(backup, "LOCAL_RETENTION_HOURS", 0):
             with self.assertRaises(ValueError):
