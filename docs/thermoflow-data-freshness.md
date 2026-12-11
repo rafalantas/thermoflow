@@ -23,6 +23,32 @@ migration not applied yet), so nothing alerts before data could have arrived. A
 missing or **unreadable database is stale**. Manually entered refills are not
 watched: they legitimately arrive rarely.
 
+### Pola próbki eModul (zakres `fields`)
+
+Same próbki mogą płynąć, a pojedyncze pola w nich znikać. Przykład z 11.12.2026
+(12:43-14:24): moc kotła i temperatura podłogówki C1 pochodzą ze statystyk chmury eModul,
+a nie z kafelków sterownika, więc gdy chmura zwracała puste serie, `emodul` był świeży,
+a oba pola puste. Dlatego nie ma listy pól: wykrywamy **każde** pole próbki, które
+
+- było w co najmniej połowie próbek z ostatnich 24 h (poza ostatnimi 30 min), oraz
+- nie wystąpiło w żadnej próbce z ostatnich 30 min.
+
+Takie pole trafia do `/api/health/data` jako źródło `emodul_field:<ścieżka>` (np.
+`emodul_field:boiler_power_kw`) ze statusem `stale`, wiekiem od ostatniego wystąpienia
+(przybliżonym, odniesienie jest co 10. próbką) i polską etykietą `label` (znane pola:
+moc kotła, temperatura podłogówki C1, CO, spaliny, zewnętrzna, pokój, CWU, powrót; inne
+pod ścieżką). Zero i `false` są wartościami. Pola obecne tylko czasami (poniżej połowy próbek)
+nie są śledzone, a pola czasu (`*_at`) i listy są pomijane. Przy za małej historii (poniżej 30
+próbek odniesienia) lub gdy milczy sam `emodul` (mniej niż 5 próbek w 30 min) nic nie
+raportujemy: to wtedy zgłasza źródło `emodul`. Luka dłuższa niż okno odniesienia (ok. 12 h
+przy połowie próbek) przestaje być raportowana.
+
+Zakres `fields` **nie jest używany przez healthchecki Dockera** i nie trafia do tabeli
+usługi backupu, więc luka nie oznacza kontenera jako `unhealthy` i nie wysyła webhooka. Widać ją
+w `/api/health/data` (503), w plakietce stanu danych i w „Uwagach i ostrzeżeniach” na
+ekranie Centrum kotłowni, po ok. 30 min od początku luki. Przy odtworzeniu na 14 dniach
+danych produkcyjnych (od 27.11) zgłosiła wyłącznie dzisiejszą lukę, bez fałszywych alarmów.
+
 ## 1. Health endpoint
 
 `GET /api/health/data` returns the per-source ages and `status` (`ok` / `stale`).

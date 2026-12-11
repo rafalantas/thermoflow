@@ -35,6 +35,13 @@ class OverviewDataHealthTests(unittest.TestCase):
         backend = {name for name, *_ in SOURCES}
         self.assertEqual(labelled, backend, "a source without a label would show its raw identifier")
 
+    def test_missing_fields_use_the_label_sent_by_the_backend(self):
+        # pola próbki są wykrywane dynamicznie (name "emodul_field:<ścieżka>"), więc etykietę podaje API
+        self.assertIn("startsWith('emodul_field:')", OVERVIEW)
+        self.assertIn("g.label||g.name", OVERVIEW)
+        self.assertIn("s.label||s.name", OVERVIEW)
+        self.assertIn("window.ThermoFlowDataHealth=report", OVERVIEW)
+
     def test_no_single_quoted_string_literal_is_broken_by_a_raw_newline(self):
         # A raw newline inside '...' is a JavaScript syntax error that disables the whole
         # script (the connection badge stays on its initial text). Node is not available in
