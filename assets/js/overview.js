@@ -7,6 +7,8 @@
   const state = value => value === true ? 'Pracuje' : value === false ? 'Wyłączona' : 'Brak odczytu';
   function node(tag,className,text){const el=document.createElement(tag);if(className)el.className=className;if(text!=null)el.textContent=String(text);return el;}
   function row(parent,label,value,kind){const el=node('div','overview-row');el.append(node('span','overview-row-label',label),node('strong','overview-row-value '+(kind||''),value));parent.append(el);}
+  // Pola próbki eModul, które zwykle są, a zniknęły przy działającym połączeniu (np. statystyki chmury zwracają puste serie).
+  const isFieldGap=source=>source.status==='stale'&&String(source.name).startsWith('emodul_field:');
   function renderAlerts(payload,summary,ageSeconds){
     const root=$('overviewAlerts');root.replaceChildren();
     const alerts=[];
@@ -16,6 +18,8 @@
     const ret=payload?.data?.valve?.return;
     if(payload?.connected&&ret!=null&&Number.isFinite(Number(ret))&&Number(ret)<54)alerts.push(['danger',`Temperatura powrotu ${fmtTemp(ret)} — poniżej dolnej granicy 54 °C zakresu ochrony 55 °C ±1 °C.`]);
     if(payload?.connected&&ret==null)alerts.push(['warn','Brak odczytu temperatury powrotu — nie można ocenić warunków ochrony.']);
+    const gaps=(window.ThermoFlowDataHealth?.sources||[]).filter(isFieldGap);
+    if(gaps.length)alerts.push(['warn',`Brak w danych eModul: ${gaps.map(g=>`${g.label||g.name} (od ${Math.round(g.age_seconds/60)} min)`).join(', ')}. Połączenie działa, a pozostałe odczyty są aktualne (to zwykle chwilowa luka w statystykach chmury).`]);
     if(summary?.hopper?.below_reserve===true)alerts.push(['danger','Szacowany zapas pelletu osiągnął zalecaną rezerwę zasobnika.']);
     if(!alerts.length)alerts.push(['good','Brak wykrytych ostrzeżeń na podstawie dostępnych odczytów.']);
     for(const [kind,message] of alerts)root.append(node('div','overview-alert '+kind,message));
@@ -101,12 +105,14 @@
   const SOURCE_LABELS={emodul:'eModul',thingspeak_temperatures_power:'ThingSpeak · temperatury',thingspeak_valve_pumps_fuel:'ThingSpeak · zawór i pompy',thingspeak_fire:'ThingSpeak · płomień',fibaro_snapshot:'Fibaro · migawki',fibaro_history:'Fibaro · zdarzenia',emodul_alarms:'alarmy eModul',weather_observations:'pogoda'};
   function renderDataHealth(report){
     const badge=$('overviewDataHealth');if(!badge)return;
+    window.ThermoFlowDataHealth=report;
+    if(window.ThermoFlowStatus)renderStatus(window.ThermoFlowStatus);
     if(!report||!Array.isArray(report.sources)){badge.textContent='STAN DANYCH NIEZNANY';badge.className='badge warn';badge.title='Nie udało się odczytać /api/health/data.';return;}
-    const label=name=>SOURCE_LABELS[name]||name,stale=report.sources.filter(s=>s.status==='stale'),known=report.sources.filter(s=>s.status!=='unknown').length;
+    const label=name=>SOURCE_LABELS[name]||name,fieldLabel=s=>'eModul · '+(s.label||s.name),stale=report.sources.filter(s=>s.status==='stale'),known=report.sources.filter(s=>s.status!=='unknown').length;
     if(report.status==='ok'&&known>0){badge.textContent='DANE NAPŁYWAJĄ';badge.className='badge good';}
     else if(report.status==='ok'){badge.textContent='OCZEKIWANIE NA PIERWSZE DANE';badge.className='badge warn';}
-    else{badge.textContent=stale.length?'BRAK NOWYCH DANYCH: '+stale.map(s=>label(s.name)).join(', '):'BAZA DANYCH NIEDOSTĘPNA';badge.className='badge warn';}
-    badge.title=report.sources.map(s=>label(s.name)+': '+(s.age_seconds==null?'brak danych':Math.round(s.age_seconds/60)+' min temu (limit '+Math.round(s.max_age_seconds/60)+' min)')).join('\n');
+    else{badge.textContent=stale.length?'BRAK NOWYCH DANYCH: '+stale.map(s=>isFieldGap(s)?fieldLabel(s):label(s.name)).join(', '):'BAZA DANYCH NIEDOSTĘPNA';badge.className='badge warn';}
+    badge.title=report.sources.map(s=>(isFieldGap(s)?fieldLabel(s):label(s.name))+': '+(s.age_seconds==null?'brak danych':Math.round(s.age_seconds/60)+' min temu (limit '+Math.round(s.max_age_seconds/60)+' min)')).join('\n');
   }
   async function loadDataHealth(){
     if(document.hidden)return;

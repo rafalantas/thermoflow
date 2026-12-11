@@ -22,6 +22,16 @@ def put_telemetry(store, source, observed_at):
                    (source, f"k{observed_at}", observed_at, observed_at, f"h{source}{observed_at}"))
 
 
+def put_emodul(store, observed_at, *, power=7.5, floor=37.0):
+    """Próbka eModul; ``None`` odtwarza lukę ze statystyk chmury (pola są, ale puste)."""
+    data = {"boiler_power_kw": power, "temperatures": {"co": 69.0, "buffer_upper": floor}}
+    with store.connection() as db:
+        db.execute("INSERT INTO telemetry_samples(source,source_key,observed_at,recorded_at,"
+                   "payload_json,payload_sha256) VALUES('emodul',?,?,?,?,?)",
+                   (f"e{observed_at}", observed_at, observed_at,
+                    json.dumps({"data": data}), f"he{observed_at}"))
+
+
 def put_state(store, name, updated_at):
     with store.connection() as db:
         db.execute("INSERT OR REPLACE INTO collector_state(collector_name,cursor_value,updated_at,"
@@ -95,6 +105,92 @@ class EvaluateTests(FreshnessBase):
 
     def test_never_writes(self):
         self.fill_everything_fresh()
+        before = self.path.read_bytes()
+        evaluate(self.path, now=NOW)
+        self.assertEqual(self.path.read_bytes(), before)
+
+
+class FieldGapTests(FreshnessBase):
+    """Luka w próbkach eModul: próbki płyną, ale zwykle obecne pola są puste."""
+
+    def fill(self, now, *, gap_minutes=0, step=30, hours=4, **gap):
+        """Próbki z ``hours`` godzin; w ostatnich ``gap_minutes`` pola z ``gap`` mają wartość None."""
+        gap_start = now - gap_minutes * 60
+        for ts in range(now - hours * 3600, now + 1, step):
+            missing = gap_minutes and ts > gap_start
+            put_emodul(self.store, ts, **(gap if missing else {}))
+
+    def names(self, report):
+        return [s["name"] for s in report["sources"] if s["name"].startswith("emodul_field:")]
+
+    def test_gap_longer_than_30_minutes_names_each_missing_field(self):
+        self.fill(NOW, gap_minutes=45, power=None, floor=None)
+        report = evaluate(self.path, now=NOW, scope="fields")
+        self.assertEqual(report["status"], "stale")
+        self.assertEqual(self.names(report), ["emodul_field:boiler_power_kw", "emodul_field:temperatures.buffer_upper"])
+        power = report["sources"][0]
+        self.assertEqual((power["label"], power["status"]), ("moc kotła", "stale"))
+        # ostatnia wartość była 45 min temu; wiek jest przybliżony (odniesienie co 10. próbka)
+        self.assertAlmostEqual(power["age_seconds"], 45 * 60, delta=5 * 60)
+
+    def test_only_the_field_that_vanished_is_reported(self):
+        self.fill(NOW, gap_minutes=40, power=None)
+        self.assertEqual(self.names(evaluate(self.path, now=NOW, scope="fields")), ["emodul_field:boiler_power_kw"])
+
+    def test_any_field_is_detected_not_only_known_ones(self):
+        for ts in range(NOW - 4 * 3600, NOW + 1, 30):
+            data = {"boiler_power_kw": 7.5, "fan": {"percent": 26}, "valve": {"return": 61.0}}
+            if ts > NOW - 40 * 60:
+                data["valve"] = {"return": None}
+            with self.store.connection() as db:
+                db.execute("INSERT INTO telemetry_samples(source,source_key,observed_at,recorded_at,"
+                           "payload_json,payload_sha256) VALUES('emodul',?,?,?,?,?)",
+                           (f"x{ts}", ts, ts, json.dumps({"data": data}), f"hx{ts}"))
+        report = evaluate(self.path, now=NOW, scope="fields")
+        self.assertEqual(self.names(report), ["emodul_field:valve.return"])
+        self.assertEqual(report["sources"][0]["label"], "temperatura powrotu")
+        # pole bez znanej etykiety pokazujemy pod ścieżką
+        self.assertEqual(self.names(evaluate(self.path, now=NOW, scope="fields")), ["emodul_field:valve.return"])
+
+    def test_gap_shorter_than_30_minutes_does_not_alert(self):
+        self.fill(NOW, gap_minutes=10, power=None, floor=None)
+        self.assertEqual(evaluate(self.path, now=NOW, scope="fields")["status"], "ok")
+
+    def test_zero_is_a_value_not_a_gap(self):
+        self.fill(NOW, power=0.0, floor=0.0)
+        self.assertEqual(evaluate(self.path, now=NOW, scope="fields")["status"], "ok")
+
+    def test_field_that_is_only_sometimes_present_is_not_tracked(self):
+        for index, ts in enumerate(range(NOW - 4 * 3600, NOW + 1, 30)):
+            put_emodul(self.store, ts, power=None if index % 5 else 7.5)   # obecne w 20 % próbek
+        self.assertNotIn("emodul_field:boiler_power_kw",
+                         self.names(evaluate(self.path, now=NOW, scope="fields")))
+
+    def test_stalled_emodul_is_not_reported_twice_as_missing_fields(self):
+        self.fill(NOW - 3600)                              # ostatnia próbka sprzed godziny
+        report = evaluate(self.path, now=NOW)
+        self.assertEqual(report["stale_sources"], ["emodul"])
+        self.assertEqual(self.names(report), [])
+
+    def test_too_little_history_never_alerts(self):
+        for ts in range(NOW - 600, NOW + 1, 30):
+            put_emodul(self.store, ts, power=None, floor=None)
+        self.assertEqual(evaluate(self.path, now=NOW, scope="fields")["status"], "ok")
+        self.assertEqual(evaluate(self.path, now=NOW)["status"], "ok")   # brak jakichkolwiek wierszy
+
+    def test_docker_healthcheck_scopes_ignore_the_gap(self):
+        self.fill_everything_fresh()
+        self.fill(NOW, gap_minutes=45, power=None, floor=None)
+        for scope in ("api", "thingspeak", "fibaro"):
+            self.assertEqual(evaluate(self.path, now=NOW, scope=scope)["status"], "ok", scope)
+
+    def test_all_scope_includes_the_gap_for_the_health_endpoint(self):
+        self.fill_everything_fresh()
+        self.fill(NOW, gap_minutes=45, power=None, floor=None)
+        self.assertEqual(evaluate(self.path, now=NOW)["status"], "stale")
+
+    def test_never_writes(self):
+        self.fill(NOW, gap_minutes=45, power=None, floor=None)
         before = self.path.read_bytes()
         evaluate(self.path, now=NOW)
         self.assertEqual(self.path.read_bytes(), before)
