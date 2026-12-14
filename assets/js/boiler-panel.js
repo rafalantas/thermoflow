@@ -79,11 +79,11 @@
       const blocks=r.blocks||[];
       if(!blocks.length){$('boilerEfficiencyMeta').textContent='Brak danych o zużyciu.';$('boilerEfficiency').innerHTML='';return;}
       const withCost=blocks.some(b=>b.cost_pln!=null);
-      $('boilerEfficiencyMeta').textContent='Bloki po 7 dób, od najnowszego. Niższe kg na stopniodzień przy podobnej pogodzie = mniejsze zużycie; to nie jest sprawność kotła (brak pomiaru ciepła). kWh przy '+num(r.kwh_per_kg,1)+' kWh/kg'+(r.kwh_per_kg===4.8?' (założenie)':'')+'.';
+      $('boilerEfficiencyMeta').textContent='Bloki po 7 dób, od najnowszego. Kg na stopniodzień liczone łącznie, ze stałą częścią (CWU i straty). Niższe przy podobnej pogodzie = mniejsze zużycie; to nie jest sprawność kotła (brak pomiaru ciepła). kWh przy '+num(r.kwh_per_kg,1)+' kWh/kg'+(r.kwh_per_kg===4.8?' (założenie)':'')+'.';
       const rows=blocks.map(b=>b.status==='ok'||b.status==='za mało stopniodni'?
         '<tr><th scope="row">'+esc(shortDate(b.from))+' – '+esc(shortDate(b.to))+'</th><td>'+num(b.kg,0)+'</td><td>'+num(b.kg_per_day)+'</td><td>'+num(b.hdd,0)+'</td><td>'+(b.kg_per_hdd==null?'—':num(b.kg_per_hdd,2))+'</td><td>'+(b.vs_model_pct==null?'—':(b.vs_model_pct>0?'+':'')+num(b.vs_model_pct)+'%')+'</td><td>'+num(b.kwh,0)+'</td>'+(withCost?'<td>'+(b.cost_pln==null?'—':num(b.cost_pln,0)+' zł')+'</td>':'')+'</tr>':
         '<tr class="partial"><th scope="row">'+esc(shortDate(b.from))+' – '+esc(shortDate(b.to))+'</th><td colspan="'+(withCost?7:6)+'">'+esc(b.status)+' ('+b.days_with_data+'/7)</td></tr>').join('');
-      $('boilerEfficiency').innerHTML='<table class="boiler-table"><thead><tr><th>Tydzień</th><th>kg</th><th>kg/dobę</th><th>Stopniodni</th><th>kg/stopniodzień</th><th>vs model</th><th>kWh</th>'+(withCost?'<th>Koszt</th>':'')+'</tr></thead><tbody>'+rows+'</tbody></table>';
+      $('boilerEfficiency').innerHTML='<table class="boiler-table"><thead><tr><th>Tydzień</th><th>kg</th><th>kg/dobę</th><th>Stopniodni</th><th>kg/stopniodzień (łącznie)</th><th>vs model</th><th>kWh</th>'+(withCost?'<th>Koszt</th>':'')+'</tr></thead><tbody>'+rows+'</tbody></table>';
     }catch(error){$('boilerEfficiencyMeta').textContent='Nie udało się pobrać zużycia paliwa.';}
   }
   const CURVE_VERDICT={'podnieść':'bad','obniżyć':'bad','bez zmiany':'good','za mało danych':'muted'};
