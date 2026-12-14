@@ -50,8 +50,9 @@ budowany przez GitHub Actions do GHCR i wdrażany stackiem w Portainerze.
 - Reset licznika do 100 % nie musi pokrywać się z dosypką: liczymy spadki, resety pomijamy.
 - Dosypki są „do pełna”, więc ilość dosypana = zużycie od poprzedniej dosypki. Krótkie okresy
   (< 2 dni) są zaszumione i nie wchodzą do modelu.
-- Model domu z dosypek: ok. 5 kg/dobę stałej części (CWU, straty) + ok. 3,4 kg na stopień
+- Model domu z dosypek: ok. 5 kg/dobę stałej części (CWU, straty) + ok. 3,9 kg na stopień
   poniżej ok. 15 °C średniej dobowej. Zasobnik 228 kg, zalecane minimum 15 %.
+- Stopniodni (HDD): baza jest dopasowywana z dosypek (obecnie ok. 15 °C) i zmienia się po kolejnych dosypkach; `FUEL_HDD_BASE_FIXED` jest opcjonalnym przypięciem. Wskaźniki „kg na stopniodzień" mają różne definicje: **ogrzewanie** (bez stałej części), **łącznie** (całe zużycie) i **nachylenie modelu** (regresja z dosypek); w UI zawsze podpisujemy, którym z nich jest liczba.
 - Panel pokojowy (hol, koniec instalacji) steruje korektą zadanej zaworu dla całego domu.
   Obniżenia −0,5 °C w nocy i w środku dnia. Zaniki komunikacji RS dają pojedyncze zera/skoki zadanej.
 - Ochrona powrotu przymyka zawór 4D do minimum (30 %); krótkie postoje pompy zaworu to nie ochrona.

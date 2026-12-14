@@ -62,9 +62,9 @@
     if(summary.model){
       const m=summary.model;
       row(refill,'Dopasowanie',`${m.periods_used??'—'} okresów`);
-      row(refill,'Zużycie zależne od HDD',m.kg_per_hdd==null?'—':fmtNum(m.kg_per_hdd,2)+' kg/HDD');
+      row(refill,'Nachylenie modelu (ogrzewanie, bez stałej)',m.kg_per_hdd==null?'—':fmtNum(m.kg_per_hdd,2)+' kg/HDD');
       row(refill,'Stała część',m.base_kg_per_day==null?'—':fmtNum(m.base_kg_per_day,1)+' kg/dobę');
-      row(refill,'Temperatura bazowa',m.balance_temp==null?'—':fmtNum(m.balance_temp,1)+' °C');
+      row(refill,'Temperatura bazowa HDD',m.balance_temp==null?'—':fmtNum(m.balance_temp,1)+' °C'+(m.base_fixed?' (stała)':' (dopasowana)'));
     }else refill.append(node('p','overview-muted','Model niedopasowany — potrzeba co najmniej 4 prawidłowych okresów między dosypkami.'));
     const daily=node('section','overview-model');
     daily.append(node('h4','','Model dobowy'));
