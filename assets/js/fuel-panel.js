@@ -56,7 +56,7 @@
       ['Model dobowy',dm.status==='aktywny'?'aktywny · '+(dm.days||0)+' dób':(dm.days!=null?'zbiera dane · '+dm.days+'/'+(dm.days_needed||30):'brak danych')],
       ['Licznik podajnika',n(cc.kg_per_percent,2)+' kg/% · '+(cc.confidence?.label||cc.message||'ocena pewności niedostępna')+(cc.confidence?.periods_used!=null?' · '+cc.confidence.periods_used+' okresów':'')],
       ['Moc palnika',cal.calibrated?'skalibrowana ×'+n(cal.factor,2):(cal.provisional?'wstępny współczynnik ×'+n(cal.factor,2):'brak kalibracji')],
-      ['Baza stopniodni',s.hdd_base!=null?n(s.hdd_base,1)+' °C':'—'],
+      ['Baza stopniodni',s.hdd_base!=null?n(s.hdd_base,1)+' °C'+(s.hdd_base_fixed?' (stała)':' (dopasowana)'):'—'],
       ['Korekta Open-Meteo',off.applied?n(off.offset,1)+' °C · '+(off.days||0)+' dób':'nieaktywna']
     ];
     el.innerHTML=rows.map(([k,v])=>'<div class="fuel-model-row"><span>'+esc(k)+'</span><b>'+esc(v)+'</b></div>').join('');
