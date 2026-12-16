@@ -7,7 +7,7 @@ Independent Portainer stack for consistent SQLite snapshots and encrypted offsit
 - Creates a transactionally consistent SQLite snapshot immediately after startup and then hourly (at minute 05).
 - Uses SQLite Online Backup API against the live database opened with `mode=ro`; committed WAL transactions are included.
 - Runs `PRAGMA integrity_check` before publishing each local snapshot.
-- Keeps local hourly snapshots for 48 hours by default.
+- Keeps local hourly snapshots for 24 hours by default (`LOCAL_RETENTION_HOURS`), including their `-wal`/`-shm` files.
 - Uploads one verified snapshot to the encrypted Restic repository in Cloudflare R2 daily at 02:30 Europe/Warsaw.
 - After every upload, restores the remote snapshot into a temporary directory and runs SQLite `integrity_check`. Retention pruning happens only after that restore check succeeds.
 - Keeps 90 daily Restic snapshots by default.
