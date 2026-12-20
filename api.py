@@ -40,6 +40,7 @@ from thermoflow_local_feeds import try_serve as try_serve_local_feeds
 from fuel_prediction_accuracy import accuracy_from_engine
 import thermoflow_boiler_alerts as boiler_alerts
 import thermoflow_daily_briefing as daily_briefing
+import thermoflow_boiler_reports as boiler_reports
 from thermoflow_boiler_api import PREFIX as BOILER_PREFIX, handle as handle_boiler
 
 # Short in-memory cache (no disk writes): the projection parses stored snapshots.
@@ -2156,20 +2157,52 @@ def _refresh_intelligence_forever() -> None:
 BOILER_ALERT_INTERVAL_SECONDS = 300
 
 
-def _boiler_alerts_forever(webhook_url: str) -> None:
+def _boiler_alerts_forever(webhook_url: str, pellet_copy_url: str = "") -> None:
     """Co kilka minut sprawdza alarmy sterownika, niebezpieczne cykle i zapas peletu; błąd nie zatrzymuje API."""
     database = os.getenv("THERMOFLOW_DB_PATH", "/var/lib/thermoflow/thermoflow.sqlite3")
     time.sleep(90)
     while True:
         try:
             boiler_alerts.run_once(database, lambda text: boiler_alerts.send_webhook(webhook_url, text),
-                                   refill_summary=lambda: _fuel_summary_for_intelligence({}))
+                                   refill_summary=lambda: _fuel_summary_for_intelligence({}),
+                                   send_refill=((lambda text: boiler_alerts.send_webhook(pellet_copy_url, text))
+                                                if pellet_copy_url else None))
         except Exception:
             print(json.dumps({"component": "boiler-alerts", "status": "error"}), flush=True)
         time.sleep(BOILER_ALERT_INTERVAL_SECONDS)
 
 
 DAILY_BRIEFING_INTERVAL_SECONDS = 600
+
+
+REPORT_INTERVAL_SECONDS = 600
+
+
+def _pellet_report_forever(webhook_url: str) -> None:
+    """Raport pelletu (od 8:50) i wiadomość o nowej dosypce; błąd nie zatrzymuje API."""
+    database = os.getenv("THERMOFLOW_DB_PATH", "/var/lib/thermoflow/thermoflow.sqlite3")
+    time.sleep(150)
+    while True:
+        try:
+            boiler_reports.run_pellet_once(
+                database, lambda text: boiler_alerts.send_webhook(webhook_url, text),
+                daily=_fuel_daily_for_boiler, summary=lambda: _fuel_summary_for_intelligence({}))
+        except Exception:
+            print(json.dumps({"component": "pellet-report", "status": "error"}), flush=True)
+        time.sleep(REPORT_INTERVAL_SECONDS)
+
+
+def _boiler_report_forever(webhook_url: str) -> None:
+    """Raport kotłowni (od 20:00), raz na dobę; błąd nie zatrzymuje API."""
+    database = os.getenv("THERMOFLOW_DB_PATH", "/var/lib/thermoflow/thermoflow.sqlite3")
+    time.sleep(180)
+    while True:
+        try:
+            boiler_reports.run_boiler_report_once(
+                database, lambda text: boiler_alerts.send_webhook(webhook_url, text), daily=_fuel_daily_for_boiler)
+        except Exception:
+            print(json.dumps({"component": "boiler-report", "status": "error"}), flush=True)
+        time.sleep(REPORT_INTERVAL_SECONDS)
 
 
 def _daily_briefing_forever(webhook_url: str) -> None:
@@ -2194,8 +2227,15 @@ if __name__ == "__main__":
     if boiler_alerts.valid_webhook_url(_briefing_webhook):
         threading.Thread(target=_daily_briefing_forever, args=(_briefing_webhook,), name="daily-briefing", daemon=True).start()
     _alert_webhook = os.getenv("ALERT_WEBHOOK_URL", "").strip()
+    _pellet_webhook = os.getenv("PELLET_WEBHOOK_URL", "").strip()
+    _pellet_webhook = _pellet_webhook if boiler_alerts.valid_webhook_url(_pellet_webhook) else ""
     if boiler_alerts.valid_webhook_url(_alert_webhook):
-        threading.Thread(target=_boiler_alerts_forever, args=(_alert_webhook,), name="boiler-alerts", daemon=True).start()
+        threading.Thread(target=_boiler_alerts_forever, args=(_alert_webhook, _pellet_webhook), name="boiler-alerts", daemon=True).start()
+    if _pellet_webhook:
+        threading.Thread(target=_pellet_report_forever, args=(_pellet_webhook,), name="pellet-report", daemon=True).start()
+    _boiler_report_webhook = os.getenv("KOTLOWNIA_REPORT_WEBHOOK_URL", "").strip()
+    if boiler_alerts.valid_webhook_url(_boiler_report_webhook):
+        threading.Thread(target=_boiler_report_forever, args=(_boiler_report_webhook,), name="boiler-report", daemon=True).start()
     threading.Thread(target=_sync_external_forever, name="external-archive-sync", daemon=True).start()
     try:
         _analytics_scheduler_thread = start_background_scheduler()

@@ -171,13 +171,14 @@ def cycle_events(database_path, now):
     return events
 
 
-def run_once(database_path, send, *, now=None, refill_summary=None):
+def run_once(database_path, send, *, now=None, refill_summary=None, send_refill=None):
     """Jeden przebieg. ``send(text) -> bool``. Zwraca słownik z wynikiem (do logów i testów).
 
     ``alarm_cursor`` to stały punkt odniesienia z pierwszego uruchomienia; powtórek pilnuje słownik
     ``sent`` (klucz zdarzenia -> czas), a okno ``MAX_EVENT_AGE`` ogranicza ponawianie nieudanych wysyłek.
     ``refill_summary`` to opcjonalna funkcja zwracająca podsumowanie paliwa (tylko odczyt) do
-    przypomnienia o dosypce; jej błąd nie przerywa alertów o piecu.
+    przypomnienia o dosypce; jej błąd nie przerywa alertów o piecu. ``send_refill`` (opcjonalne) dostaje
+    kopię przypomnienia o dosypce (kanał pelletu); jej błąd ani wynik nie wpływają na stan.
     """
     now = int(now if now is not None else time.time())
     path = Path(str(database_path)).expanduser()
@@ -215,6 +216,11 @@ def run_once(database_path, send, *, now=None, refill_summary=None):
         if event and send(event["text"]):
             refill_notified = {"ts": event["ts"], "level": event["level"]}
             refill_sent = True
+            if send_refill is not None:
+                try:
+                    send_refill(event["text"])
+                except Exception:
+                    log.exception("Nie udało się skopiować przypomnienia o dosypce")
     try:
         _save_state(store, {"alarm_cursor": cursor, "sent": keep, "refill_notified": refill_notified}, now)
     except sqlite3.OperationalError:
