@@ -158,5 +158,89 @@ class WebhookTests(unittest.TestCase):
         self.assertFalse(alerts.send_webhook("https://hook.invalid/x", "x", opener=broken))
 
 
+def fuel_summary(days=1.2, below=False, refill="2026-12-18T18:01:10+01:00", kg=60.0, percent=26):
+    return {"hopper": {"remaining_kg": kg, "remaining_percent": percent, "days_to_reserve": days,
+                       "days_to_reserve_range": [days - 0.2, days + 0.6], "below_reserve": below},
+            "last_refill": {"ts": refill, "kg": 120.0}}
+
+
+class RefillReminderTests(unittest.TestCase):
+    """Przypomnienie o dosypce: raz na okres i poziom, nie w nocy, bez wpływu na resztę alertów."""
+    MORNING = NOW                    # 09:00 czasu lokalnego
+    NIGHT = NOW + 17 * 3600          # 02:00 czasu lokalnego
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.store = SQLiteStore(Path(self.directory.name) / "t.sqlite3")
+        self.store.migrate()
+        self.db = self.store.path
+        alerts.run_once(self.db, Sink(), now=self.MORNING - 60)      # punkt odniesienia
+
+    def run_with(self, summary, now, sink):
+        return alerts.run_once(self.db, sink, now=now, refill_summary=lambda: summary)
+
+    def test_reminder_is_sent_once_per_period(self):
+        sink = Sink()
+        self.run_with(fuel_summary(), self.MORNING, sink)
+        self.run_with(fuel_summary(days=1.0), self.MORNING + 300, sink)
+        self.assertEqual(len(sink.messages), 1)
+        text = sink.messages[0]
+        self.assertIn("Pelet: zapas ok. 60 kg, 26%", text)
+        self.assertIn("ok. 1,2 doby (zakres 1,0–1,8)", text)
+        self.assertIn("Dosyp najpóźniej", text)
+
+    def test_no_reminder_while_enough_pellet_remains(self):
+        sink = Sink()
+        self.run_with(fuel_summary(days=2.3), self.MORNING, sink)
+        self.assertEqual(sink.messages, [])
+
+    def test_night_waits_until_morning_and_is_not_marked_sent(self):
+        sink = Sink()
+        self.run_with(fuel_summary(), self.NIGHT, sink)
+        self.assertEqual(sink.messages, [])
+        self.run_with(fuel_summary(), self.NIGHT + 6 * 3600, sink)      # 08:00
+        self.assertEqual(len(sink.messages), 1)
+
+    def test_new_refill_starts_a_new_period(self):
+        sink = Sink()
+        self.run_with(fuel_summary(), self.MORNING, sink)
+        self.run_with(fuel_summary(refill="2026-12-21T10:00:00+01:00"), self.MORNING + 600, sink)
+        self.assertEqual(len(sink.messages), 2)
+
+    def test_below_reserve_is_a_second_level_in_the_same_period(self):
+        sink = Sink()
+        self.run_with(fuel_summary(), self.MORNING, sink)
+        self.run_with(fuel_summary(days=0.0, below=True, kg=30.0, percent=13), self.MORNING + 600, sink)
+        self.run_with(fuel_summary(days=0.0, below=True, kg=29.0, percent=13), self.MORNING + 900, sink)
+        self.assertEqual(len(sink.messages), 2)
+        self.assertIn("poniżej rezerwy", sink.messages[1])
+
+    def test_failed_delivery_is_retried(self):
+        failing, ok = Sink(ok=False), Sink()
+        self.run_with(fuel_summary(), self.MORNING, failing)
+        self.run_with(fuel_summary(), self.MORNING + 300, ok)
+        self.assertEqual(len(failing.messages), 1)
+        self.assertEqual(len(ok.messages), 1)
+
+    def test_broken_or_missing_summary_does_not_break_alerts(self):
+        sink = Sink()
+
+        def broken():
+            raise RuntimeError("brak ThingSpeak")
+
+        self.assertEqual(alerts.run_once(self.db, sink, now=self.MORNING, refill_summary=broken)["status"], "ok")
+        for summary in (None, {}, {"hopper": None}, {"hopper": {"days_to_reserve": None}}):
+            self.run_with(summary, self.MORNING + 300, sink)
+        self.assertEqual(sink.messages, [])
+
+    def test_reminder_state_survives_ordinary_runs(self):
+        sink = Sink()
+        self.run_with(fuel_summary(), self.MORNING, sink)
+        alerts.run_once(self.db, sink, now=self.MORNING + 300)           # bez refill_summary
+        self.run_with(fuel_summary(), self.MORNING + 600, sink)
+        self.assertEqual(len(sink.messages), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
