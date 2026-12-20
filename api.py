@@ -39,6 +39,7 @@ from thermoflow_fibaro_comfort import read_fibaro_comfort
 from thermoflow_local_feeds import try_serve as try_serve_local_feeds
 from fuel_prediction_accuracy import accuracy_from_engine
 import thermoflow_boiler_alerts as boiler_alerts
+import thermoflow_daily_briefing as daily_briefing
 from thermoflow_boiler_api import PREFIX as BOILER_PREFIX, handle as handle_boiler
 
 # Short in-memory cache (no disk writes): the projection parses stored snapshots.
@@ -2168,8 +2169,30 @@ def _boiler_alerts_forever(webhook_url: str) -> None:
         time.sleep(BOILER_ALERT_INTERVAL_SECONDS)
 
 
+DAILY_BRIEFING_INTERVAL_SECONDS = 600
+
+
+def _daily_briefing_forever(webhook_url: str) -> None:
+    """Co kilka minut sprawdza, czy czas na poranny briefing (raz na dobę); błąd nie zatrzymuje API."""
+    database = os.getenv("THERMOFLOW_DB_PATH", "/var/lib/thermoflow/thermoflow.sqlite3")
+    status_path = Path(database).parent / ".thermoflow-backup-status.json"
+    time.sleep(120)
+    while True:
+        try:
+            daily_briefing.run_once(
+                database, lambda text: boiler_alerts.send_webhook(webhook_url, text),
+                daily=_fuel_daily_for_boiler, summary=lambda: _fuel_summary_for_intelligence({}),
+                status_path=status_path)
+        except Exception:
+            print(json.dumps({"component": "daily-briefing", "status": "error"}), flush=True)
+        time.sleep(DAILY_BRIEFING_INTERVAL_SECONDS)
+
+
 if __name__ == "__main__":
     threading.Thread(target=_poll_forever, name="eModul-poller", daemon=True).start()
+    _briefing_webhook = os.getenv("BRIEFING_WEBHOOK_URL", "").strip()
+    if boiler_alerts.valid_webhook_url(_briefing_webhook):
+        threading.Thread(target=_daily_briefing_forever, args=(_briefing_webhook,), name="daily-briefing", daemon=True).start()
     _alert_webhook = os.getenv("ALERT_WEBHOOK_URL", "").strip()
     if boiler_alerts.valid_webhook_url(_alert_webhook):
         threading.Thread(target=_boiler_alerts_forever, args=(_alert_webhook,), name="boiler-alerts", daemon=True).start()
