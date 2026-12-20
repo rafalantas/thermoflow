@@ -2156,12 +2156,13 @@ BOILER_ALERT_INTERVAL_SECONDS = 300
 
 
 def _boiler_alerts_forever(webhook_url: str) -> None:
-    """Co kilka minut sprawdza nowe alarmy sterownika i niebezpieczne cykle; błąd nie zatrzymuje API."""
+    """Co kilka minut sprawdza alarmy sterownika, niebezpieczne cykle i zapas peletu; błąd nie zatrzymuje API."""
     database = os.getenv("THERMOFLOW_DB_PATH", "/var/lib/thermoflow/thermoflow.sqlite3")
     time.sleep(90)
     while True:
         try:
-            boiler_alerts.run_once(database, lambda text: boiler_alerts.send_webhook(webhook_url, text))
+            boiler_alerts.run_once(database, lambda text: boiler_alerts.send_webhook(webhook_url, text),
+                                   refill_summary=lambda: _fuel_summary_for_intelligence({}))
         except Exception:
             print(json.dumps({"component": "boiler-alerts", "status": "error"}), flush=True)
         time.sleep(BOILER_ALERT_INTERVAL_SECONDS)

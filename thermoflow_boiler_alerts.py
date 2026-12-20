@@ -1,4 +1,5 @@
-"""Alerty o piecu przez webhook (zgodny z Discordem): nowe alarmy sterownika i niebezpieczne cykle.
+"""Alerty o piecu przez webhook (zgodny z Discordem): nowe alarmy sterownika, niebezpieczne cykle
+i przypomnienie o dosypce peletu.
 
 Alerty o nieświeżych danych i awarii backupu wysyła usługa backupu (ten sam ``ALERT_WEBHOOK_URL``);
 tutaj tylko to, co dotyczy samego kotła. Moduł tylko czyta telemetrię i alarmy z SQLite, a stan
@@ -31,6 +32,8 @@ KNOWN_NOTIFICATIONS = {4281: "Brak ognia w rozpalaniu"}
 ALARM_TYPES = {"alarm": "Alarm", "warning": "Ostrzeżenie", "notification": "Powiadomienie"}
 # powiadomienie nie jest awarią, dopóki nie jest na liście znanych zdarzeń wartych alertu
 ALERTING_NOTIFICATIONS = {4281}
+REFILL_WARN_DAYS = 1.5         # przypomnienie o dosypce, gdy do rezerwy zostaje tyle dób lub mniej
+REFILL_QUIET_FROM, REFILL_QUIET_TO = 22, 7   # w nocy przypomnienie czeka do rana (alarmy idą od razu)
 
 
 def valid_webhook_url(url):
@@ -76,12 +79,59 @@ def _save_state(store, state, now):
             (STATE_KEY, json.dumps(state, separators=(",", ":")), now))
 
 
-def _local(ts):
+def _zone():
     try:
-        zone = ZoneInfo("Europe/Warsaw")
+        return ZoneInfo("Europe/Warsaw")
     except ZoneInfoNotFoundError:
-        zone = None
-    return datetime.fromtimestamp(ts, zone).strftime("%d.%m %H:%M")
+        return None
+
+
+def _local(ts):
+    return datetime.fromtimestamp(ts, _zone()).strftime("%d.%m %H:%M")
+
+
+def _pl(value, digits=1):
+    return f"{value:.{digits}f}".replace(".", ",")
+
+
+def _positive(value):
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else None
+
+
+def refill_event(summary, notified, now):
+    """Przypomnienie o dosypce z podsumowania paliwa albo ``None``.
+
+    Poziom 1: do rezerwy zostaje najwyżej ``REFILL_WARN_DAYS`` dób; poziom 2: zapas poniżej rezerwy.
+    Każdy poziom idzie raz na okres między dosypkami (po nowej dosypce liczymy od nowa). W nocy
+    przypomnienie czeka do rana i nie jest wtedy zapisywane jako wysłane.
+    """
+    hopper = (summary or {}).get("hopper") if isinstance(summary, dict) else None
+    if not isinstance(hopper, dict):
+        return None
+    days = _positive(hopper.get("days_to_reserve"))
+    below = bool(hopper.get("below_reserve"))
+    level = 2 if below else 1 if days is not None and days <= REFILL_WARN_DAYS else 0
+    if not level:
+        return None
+    refill_ts = str(((summary.get("last_refill") or {}).get("ts")) or "")
+    if isinstance(notified, dict) and notified.get("ts") == refill_ts and int(notified.get("level") or 0) >= level:
+        return None
+    hour = datetime.fromtimestamp(now, _zone()).hour
+    if hour >= REFILL_QUIET_FROM or hour < REFILL_QUIET_TO:
+        return None
+    kg, percent = _positive(hopper.get("remaining_kg")), _positive(hopper.get("remaining_percent"))
+    stock = (f"ok. {_pl(kg, 0)} kg" + (f", {_pl(percent, 0)}%" if percent is not None else "")) if kg is not None else "nieznany"
+    if level == 2:
+        text = f"Pelet: zapas poniżej rezerwy ({stock}). Dosyp jak najszybciej."
+    else:
+        span = hopper.get("days_to_reserve_range")
+        low = high = None
+        if isinstance(span, (list, tuple)) and len(span) == 2:
+            low, high = _positive(span[0]), _positive(span[1])
+        extra = f" (zakres {_pl(low)}–{_pl(high)})" if low is not None and high is not None else ""
+        text = (f"Pelet: zapas {stock}, do rezerwy zostaje ok. {_pl(days)} doby{extra}. "
+                f"Dosyp najpóźniej {_local(now + days * 86400)}.")
+    return {"level": level, "ts": refill_ts, "text": text}
 
 
 def alarm_events(db, cursor, now):
@@ -118,11 +168,13 @@ def cycle_events(database_path, now):
     return events
 
 
-def run_once(database_path, send, *, now=None):
+def run_once(database_path, send, *, now=None, refill_summary=None):
     """Jeden przebieg. ``send(text) -> bool``. Zwraca słownik z wynikiem (do logów i testów).
 
     ``alarm_cursor`` to stały punkt odniesienia z pierwszego uruchomienia; powtórek pilnuje słownik
     ``sent`` (klucz zdarzenia -> czas), a okno ``MAX_EVENT_AGE`` ogranicza ponawianie nieudanych wysyłek.
+    ``refill_summary`` to opcjonalna funkcja zwracająca podsumowanie paliwa (tylko odczyt) do
+    przypomnienia o dosypce; jej błąd nie przerywa alertów o piecu.
     """
     now = int(now if now is not None else time.time())
     path = Path(str(database_path)).expanduser()
@@ -139,6 +191,7 @@ def run_once(database_path, send, *, now=None):
                 return {"status": "schema_missing", "sent": 0}
             return {"status": "baseline", "sent": 0}
         cursor = int(state.get("alarm_cursor") or now)
+        refill_notified = state.get("refill_notified") if isinstance(state.get("refill_notified"), dict) else None
         sent_before = state.get("sent") if isinstance(state.get("sent"), dict) else {}
         events = alarm_events(db, cursor, now) + cycle_events(path, now)
     finally:
@@ -149,8 +202,18 @@ def run_once(database_path, send, *, now=None):
         if send(event["text"]):
             sent_now[event["key"]] = event["at"]
     keep = {key: at for key, at in {**sent_before, **sent_now}.items() if now - at <= 2 * 86400}
+    refill_sent = False
+    if refill_summary is not None:
+        try:
+            event = refill_event(refill_summary(), refill_notified, now)
+        except Exception:
+            log.exception("Nie udało się przygotować przypomnienia o dosypce")
+            event = None
+        if event and send(event["text"]):
+            refill_notified = {"ts": event["ts"], "level": event["level"]}
+            refill_sent = True
     try:
-        _save_state(store, {"alarm_cursor": cursor, "sent": keep}, now)
+        _save_state(store, {"alarm_cursor": cursor, "sent": keep, "refill_notified": refill_notified}, now)
     except sqlite3.OperationalError:
-        return {"status": "schema_missing", "sent": len(sent_now)}
-    return {"status": "ok", "sent": len(sent_now), "pending": len(pending) - len(sent_now)}
+        return {"status": "schema_missing", "sent": len(sent_now) + refill_sent}
+    return {"status": "ok", "sent": len(sent_now) + refill_sent, "pending": len(pending) - len(sent_now)}
