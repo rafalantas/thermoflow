@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 import tempfile
@@ -90,6 +91,29 @@ class BackupTests(unittest.TestCase):
             backup.cleanup_local()
         self.assertEqual(sorted(p.name for p in self.backups.iterdir()),
                          ["inna-nazwa.sqlite3", "thermoflow-hourly-new.sqlite3", "thermoflow-hourly-new.sqlite3-wal"])
+
+    def test_alert_webhook_sends_explicit_user_agent(self):
+        seen = {}
+
+        class Response:
+            status = 204
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(request, timeout):
+            seen["user_agent"] = request.get_header("User-agent")
+            seen["body"] = json.loads(request.data.decode())
+            return Response()
+
+        with patch.object(backup, "ALERT_WEBHOOK_URL", "https://hook.invalid/x"), \
+                patch.object(backup, "urlopen", fake_urlopen):
+            backup.alert("test")
+        self.assertEqual(seen["user_agent"], "ThermoFlow-backup/1.0")
+        self.assertEqual(seen["body"], {"content": "ThermoFLOW backup: test"})
 
     def test_default_local_retention_is_24_hours(self):
         self.assertEqual(backup.LOCAL_RETENTION_HOURS, 24)

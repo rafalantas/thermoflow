@@ -147,10 +147,13 @@ class WebhookTests(unittest.TestCase):
         def opener(request, timeout):
             seen["body"] = json.loads(request.data.decode("utf-8"))
             seen["method"] = request.get_method()
+            seen["user_agent"] = request.get_header("User-agent")
             return Response()
 
         self.assertTrue(alerts.send_webhook("https://hook.invalid/x", "Piec: test", opener=opener))
-        self.assertEqual(seen, {"body": {"content": "Piec: test"}, "method": "POST"})
+        self.assertEqual(seen, {"body": {"content": "Piec: test"}, "method": "POST",
+                                "user_agent": "ThermoFlow-alerts/1.0"})
+        self.assertNotIn("python", seen["user_agent"].lower())
 
         def broken(request, timeout):
             raise OSError("brak sieci")

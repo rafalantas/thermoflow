@@ -28,6 +28,7 @@ STATE_KEY = "boiler_alerts"
 MAX_EVENT_AGE = 6 * 3600       # starszych zdarzeń nie wysyłamy (ani nie ponawiamy)
 CYCLE_LOOKBACK = 8 * 3600
 MAX_PER_RUN = 5
+USER_AGENT = "ThermoFlow-alerts/1.0"
 KNOWN_NOTIFICATIONS = {4281: "Brak ognia w rozpalaniu"}
 ALARM_TYPES = {"alarm": "Alarm", "warning": "Ostrzeżenie", "notification": "Powiadomienie"}
 # powiadomienie nie jest awarią, dopóki nie jest na liście znanych zdarzeń wartych alertu
@@ -47,7 +48,9 @@ def send_webhook(url, text, *, opener=urlopen):
         return False
     try:
         request = Request(url, data=json.dumps({"content": text[:1800]}).encode("utf-8"),
-                          headers={"Content-Type": "application/json"}, method="POST")
+                          headers={"Content-Type": "application/json",
+                                   # Discord odrzuca (403) domyślny User-Agent biblioteki urllib
+                                   "User-Agent": USER_AGENT}, method="POST")
         with opener(request, timeout=10) as response:
             return response.status < 300
     except Exception:

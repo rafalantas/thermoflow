@@ -101,7 +101,8 @@ def alert(message: str, prefix: str = "ThermoFLOW backup") -> None:
         request = Request(
             ALERT_WEBHOOK_URL,
             data=payload,
-            headers={"Content-Type": "application/json"},
+            # Discord odrzuca (403) domyślny User-Agent biblioteki urllib
+            headers={"Content-Type": "application/json", "User-Agent": "ThermoFlow-backup/1.0"},
             method="POST",
         )
         with urlopen(request, timeout=10) as response:
