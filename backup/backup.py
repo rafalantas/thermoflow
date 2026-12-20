@@ -26,6 +26,9 @@ OFFSITE_MINUTE = int(os.getenv("OFFSITE_MINUTE", "30"))
 RESTIC_REPOSITORY = os.environ.get("RESTIC_REPOSITORY", "")
 RESTIC_TIMEOUT_SECONDS = int(os.getenv("RESTIC_TIMEOUT_SECONDS", "3600"))
 ALERT_WEBHOOK_URL = os.getenv("ALERT_WEBHOOK_URL", "")
+# Opcjonalny kanał z historią backupów: potwierdzenie każdej zweryfikowanej kopii R2 i kopie błędów backupu.
+BACKUP_WEBHOOK_URL = os.getenv("BACKUP_WEBHOOK_URL", "")
+BACKUP_PREFIX = "ThermoFLOW backup"
 FRESHNESS_ALERTS = os.getenv("FRESHNESS_ALERTS", "true").strip().lower() not in {"0", "false", "no", "off"}
 FRESHNESS_INTERVAL_SECONDS = int(os.getenv("FRESHNESS_INTERVAL_SECONDS", "300"))
 FRESHNESS_REMINDER_SECONDS = int(os.getenv("FRESHNESS_REMINDER_SECONDS", str(6 * 3600)))
@@ -92,24 +95,45 @@ def update_status(**updates) -> None:
         log.exception("Could not publish backup status for dashboard")
 
 
-def alert(message: str, prefix: str = "ThermoFLOW backup") -> None:
-    """Send a best-effort Discord-compatible webhook notification."""
-    if not ALERT_WEBHOOK_URL:
+def post_webhook(url: str, text: str) -> None:
+    """Best-effort Discord-compatible POST; raises on failure so the caller decides how to log it."""
+    request = Request(
+        url,
+        data=json.dumps({"content": text}).encode(),
+        # Discord odrzuca (403) domyślny User-Agent biblioteki urllib
+        headers={"Content-Type": "application/json", "User-Agent": "ThermoFlow-backup/1.0"},
+        method="POST",
+    )
+    with urlopen(request, timeout=10) as response:
+        if response.status >= 300:
+            raise RuntimeError(f"webhook returned HTTP {response.status}")
+
+
+def alert(message: str, prefix: str = BACKUP_PREFIX) -> None:
+    """Send a best-effort Discord-compatible webhook notification.
+
+    Backup errors are also copied to BACKUP_WEBHOOK_URL (the backup history channel);
+    data-freshness alerts (another prefix) are not.
+    """
+    text = f"{prefix}: {message[:1500]}"
+    targets = [ALERT_WEBHOOK_URL]
+    if prefix == BACKUP_PREFIX:
+        targets.append(BACKUP_WEBHOOK_URL)
+    for url in dict.fromkeys(t for t in targets if t):
+        try:
+            post_webhook(url, text)
+        except Exception:
+            log.exception("Could not send backup alert webhook")
+
+
+def notify_backup_ok(message: str) -> None:
+    """Informational note for the backup channel; silent when it is not configured."""
+    if not BACKUP_WEBHOOK_URL:
         return
     try:
-        payload = json.dumps({"content": f"{prefix}: {message[:1500]}"}).encode()
-        request = Request(
-            ALERT_WEBHOOK_URL,
-            data=payload,
-            # Discord odrzuca (403) domyślny User-Agent biblioteki urllib
-            headers={"Content-Type": "application/json", "User-Agent": "ThermoFlow-backup/1.0"},
-            method="POST",
-        )
-        with urlopen(request, timeout=10) as response:
-            if response.status >= 300:
-                raise RuntimeError(f"webhook returned HTTP {response.status}")
+        post_webhook(BACKUP_WEBHOOK_URL, message[:1800])
     except Exception:
-        log.exception("Could not send backup alert webhook")
+        log.exception("Could not send backup status webhook")
 
 
 def stale_sources(db_path: Path, now_ts: float) -> dict[str, tuple[int | None, int]]:
@@ -282,6 +306,8 @@ def upload_offsite(snapshot: Path) -> None:
     )
     update_status(last_r2_verified_at=now().isoformat(), last_r2_snapshot=snapshot.name, last_r2_snapshot_bytes=snapshot.stat().st_size, last_r2_error=None)
     log.info("Offsite backup and restore verification completed: %s", snapshot.name)
+    megabytes = f"{snapshot.stat().st_size / 1048576:.1f}".replace(".", ",")
+    notify_backup_ok(f"✅ Backup R2 zweryfikowany (odtworzenie + integrity check): {snapshot.name}, {megabytes} MB.")
 
 
 def cleanup_local() -> None:

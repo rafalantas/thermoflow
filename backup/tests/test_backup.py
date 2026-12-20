@@ -115,6 +115,52 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(seen["user_agent"], "ThermoFlow-backup/1.0")
         self.assertEqual(seen["body"], {"content": "ThermoFLOW backup: test"})
 
+    def _capture_posts(self):
+        posts = []
+
+        def fake_post(url, text):
+            posts.append((url, text))
+        return posts, patch.object(backup, "post_webhook", fake_post)
+
+    def test_backup_errors_go_to_alert_and_backup_channel_but_freshness_only_to_alert(self):
+        posts, fake = self._capture_posts()
+        with patch.object(backup, "ALERT_WEBHOOK_URL", "https://hook.invalid/alert"), \
+                patch.object(backup, "BACKUP_WEBHOOK_URL", "https://hook.invalid/backup"), fake:
+            backup.alert("R2 failed")
+            backup.alert("stale", prefix="ThermoFLOW dane")
+        self.assertEqual([url for url, _ in posts],
+                         ["https://hook.invalid/alert", "https://hook.invalid/backup", "https://hook.invalid/alert"])
+        self.assertEqual(posts[1][1], "ThermoFLOW backup: R2 failed")
+
+    def test_same_url_for_both_channels_is_sent_once(self):
+        posts, fake = self._capture_posts()
+        with patch.object(backup, "ALERT_WEBHOOK_URL", "https://hook.invalid/x"), \
+                patch.object(backup, "BACKUP_WEBHOOK_URL", "https://hook.invalid/x"), fake:
+            backup.alert("boom")
+        self.assertEqual(len(posts), 1)
+
+    def test_ok_notice_is_silent_without_backup_webhook_and_survives_send_errors(self):
+        posts, fake = self._capture_posts()
+        with patch.object(backup, "BACKUP_WEBHOOK_URL", ""), fake:
+            backup.notify_backup_ok("x")
+        self.assertEqual(posts, [])
+        with patch.object(backup, "BACKUP_WEBHOOK_URL", "https://hook.invalid/b"), \
+                patch.object(backup, "post_webhook", side_effect=OSError("down")):
+            backup.notify_backup_ok("x")        # nie rzuca
+
+    def test_verified_offsite_upload_posts_polish_confirmation(self):
+        self.backups.mkdir(parents=True, exist_ok=True)
+        snapshot = self.backups / "thermoflow-hourly-x.sqlite3"
+        snapshot.write_bytes(b"0" * 1048576)
+        posts, fake = self._capture_posts()
+        with patch.object(backup, "BACKUP_WEBHOOK_URL", "https://hook.invalid/b"), fake, \
+                patch.object(backup, "ensure_repository"), patch.object(backup, "restic"), \
+                patch.object(backup, "verify_remote_restore"), patch.object(backup, "update_status"):
+            backup.upload_offsite(snapshot)
+        self.assertEqual(len(posts), 1)
+        self.assertIn("zweryfikowany", posts[0][1])
+        self.assertIn("1,0 MB", posts[0][1])
+
     def test_default_local_retention_is_24_hours(self):
         self.assertEqual(backup.LOCAL_RETENTION_HOURS, 24)
 

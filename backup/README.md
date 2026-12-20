@@ -41,6 +41,7 @@ Set these stack environment variables:
 | `OFFSITE_MINUTE` | no | `30` |
 | `RESTIC_TIMEOUT_SECONDS` | no | `3600` |
 | `ALERT_WEBHOOK_URL` | no | Discord-compatible webhook URL |
+| `BACKUP_WEBHOOK_URL` | no | Discord-compatible webhook of the backup history channel: a Polish confirmation after every verified R2 backup (restore + integrity check), plus a copy of backup errors. Data-freshness alerts are not copied. The same URL as `ALERT_WEBHOOK_URL` is sent once. |
 | `TZ` | no | `Europe/Warsaw` |
 
 Create an R2 API token scoped only to the backup bucket, with object read/write permissions. The Restic password is separate from the R2 credentials: store it outside the Raspberry Pi as well. If it is lost, the encrypted backup cannot be decrypted.
