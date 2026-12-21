@@ -1,8 +1,8 @@
 """Alerty o piecu przez webhook (zgodny z Discordem): nowe alarmy sterownika, niebezpieczne cykle
 i przypomnienie o dosypce peletu.
 
-Alerty o nieświeżych danych i awarii backupu wysyła usługa backupu (ten sam ``ALERT_WEBHOOK_URL``);
-tutaj tylko to, co dotyczy samego kotła. Moduł tylko czyta telemetrię i alarmy z SQLite, a stan
+Alerty o awarii backupu wysyła usługa backupu (ten sam ``ALERT_WEBHOOK_URL``); tutaj kocioł,
+dosypka oraz braki danych (nieświeże źródła i znikające pola próbek pieca). Moduł tylko czyta telemetrię i alarmy z SQLite, a stan
 (co już wysłano) trzyma w ``collector_state``. Pierwsze uruchomienie ustawia punkt odniesienia na
 "teraz", więc historii nie wysyła. Nieudana wysyłka nie jest zapisywana, więc zdarzenie jest
 ponawiane przy kolejnym przebiegu, ale tylko do ``MAX_EVENT_AGE`` od jego wystąpienia.
@@ -20,6 +20,7 @@ from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import thermoflow_boiler_regime as regime
+from thermoflow_freshness import FIELD_LABELS
 from thermoflow_store import SQLiteStore
 
 log = logging.getLogger("thermoflow.boiler_alerts")
@@ -137,6 +138,43 @@ def refill_event(summary, notified, now):
     return {"level": level, "ts": refill_ts, "text": text}
 
 
+def _age_text(seconds):
+    minutes = int(seconds // 60)
+    return f"{minutes} min" if minutes < 120 else f"{_pl(minutes / 60)} h"
+
+
+def _field_label(name):
+    path = name.split(":", 1)[-1]
+    return FIELD_LABELS.get(path, path)
+
+
+def freshness_events(report, notified):
+    """Alerty o znikających polach próbek pieca i o ich powrocie.
+
+    ``report`` to wynik ``thermoflow_freshness.evaluate(scope="fields")``: źródła (eModul, ThingSpeak,
+    Fibaro) pilnuje już usługa backupu, a ta luka (próbki idą, ale brakuje jednego pola, np. mocy
+    kotła) nigdzie nie wysyłała webhooka. ``notified`` to słownik pole -> czas zgłoszenia. Zwraca
+    ``(wiadomości, nowy_słownik)``: o każdej luce piszemy raz i raz o jej zakończeniu.
+    """
+    notified = dict(notified) if isinstance(notified, dict) else {}
+    if not isinstance(report, dict) or report.get("reason"):
+        return [], notified          # baza chwilowo nieczytelna: nie zgadujemy
+    stale = {s["name"]: s for s in report.get("sources") or []
+             if str(s.get("name", "")).startswith("emodul_field:") and s.get("status") == "stale"}
+    messages, new = [], {}
+    for name, source in stale.items():
+        new[name] = notified.get(name) or int(report.get("checked_at") or 0)
+        if name not in notified:
+            age = source.get("age_seconds")
+            since = f" od {_age_text(age)}" if isinstance(age, (int, float)) else ""
+            messages.append(f"Dane: z próbek pieca zniknęło pole „{source.get('label') or _field_label(name)}”"
+                            f"{since}. Reszta danych przychodzi.")
+    for name in notified:
+        if name not in stale:
+            messages.append(f"Dane: pole „{_field_label(name)}” wróciło do próbek pieca.")
+    return messages, new
+
+
 def alarm_events(db, cursor, now):
     """Nowe alarmy sterownika od ``cursor`` (czas startu); powiadomienia tylko znane z listy."""
     try:
@@ -171,7 +209,7 @@ def cycle_events(database_path, now):
     return events
 
 
-def run_once(database_path, send, *, now=None, refill_summary=None, send_refill=None):
+def run_once(database_path, send, *, now=None, refill_summary=None, send_refill=None, freshness=None):
     """Jeden przebieg. ``send(text) -> bool``. Zwraca słownik z wynikiem (do logów i testów).
 
     ``alarm_cursor`` to stały punkt odniesienia z pierwszego uruchomienia; powtórek pilnuje słownik
@@ -179,6 +217,7 @@ def run_once(database_path, send, *, now=None, refill_summary=None, send_refill=
     ``refill_summary`` to opcjonalna funkcja zwracająca podsumowanie paliwa (tylko odczyt) do
     przypomnienia o dosypce; jej błąd nie przerywa alertów o piecu. ``send_refill`` (opcjonalne) dostaje
     kopię przypomnienia o dosypce (kanał pelletu); jej błąd ani wynik nie wpływają na stan.
+    ``freshness`` (opcjonalne) zwraca raport świeżości danych do alertu o brakach danych.
     """
     now = int(now if now is not None else time.time())
     path = Path(str(database_path)).expanduser()
@@ -196,6 +235,7 @@ def run_once(database_path, send, *, now=None, refill_summary=None, send_refill=
             return {"status": "baseline", "sent": 0}
         cursor = int(state.get("alarm_cursor") or now)
         refill_notified = state.get("refill_notified") if isinstance(state.get("refill_notified"), dict) else None
+        fresh_notified = state.get("freshness_notified") if isinstance(state.get("freshness_notified"), dict) else {}
         sent_before = state.get("sent") if isinstance(state.get("sent"), dict) else {}
         events = alarm_events(db, cursor, now) + cycle_events(path, now)
     finally:
@@ -221,8 +261,24 @@ def run_once(database_path, send, *, now=None, refill_summary=None, send_refill=
                     send_refill(event["text"])
                 except Exception:
                     log.exception("Nie udało się skopiować przypomnienia o dosypce")
+    fresh_sent = 0
+    if freshness is not None:
+        try:
+            messages, fresh_after = freshness_events(freshness(), fresh_notified)
+        except Exception:
+            log.exception("Nie udało się sprawdzić świeżości danych")
+            messages, fresh_after = [], fresh_notified
+        before = fresh_notified
+        for text in messages:
+            if send(text):
+                fresh_sent += 1
+            else:       # nieudana wysyłka: stan bez zmian, więc ponowimy przy kolejnym przebiegu
+                fresh_after = before
+                break
+        fresh_notified = fresh_after
     try:
-        _save_state(store, {"alarm_cursor": cursor, "sent": keep, "refill_notified": refill_notified}, now)
+        _save_state(store, {"alarm_cursor": cursor, "sent": keep, "refill_notified": refill_notified,
+                            "freshness_notified": fresh_notified}, now)
     except sqlite3.OperationalError:
-        return {"status": "schema_missing", "sent": len(sent_now) + refill_sent}
-    return {"status": "ok", "sent": len(sent_now) + refill_sent, "pending": len(pending) - len(sent_now)}
+        return {"status": "schema_missing", "sent": len(sent_now) + refill_sent + fresh_sent}
+    return {"status": "ok", "sent": len(sent_now) + refill_sent + fresh_sent, "pending": len(pending) - len(sent_now)}

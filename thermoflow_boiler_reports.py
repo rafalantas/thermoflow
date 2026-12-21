@@ -1,4 +1,4 @@
-"""Raporty na Discorda: pelet (od 8:50) i kocioł (od 20:00), po jednym razie na dobę.
+"""Raporty na Discorda: pelet (od 8:50) i kocioł (od 20:00), po jednym razie na dobę, oraz podsumowanie tygodnia (niedziela od 18:00).
 
 Moduł tylko czyta: telemetrię i alarmy z SQLite oraz podsumowanie i dobowe zużycie paliwa
 z istniejącego silnika. Niczego nie steruje. Każdy raport zapamiętuje dzień ostatniej udanej
@@ -23,6 +23,8 @@ from thermoflow_store import SQLiteStore
 log = logging.getLogger("thermoflow.boiler_reports")
 PELLET_TIME = (8, 50)           # godzina i minuta raportu pelletu (czas Europe/Warsaw)
 BOILER_TIME = (20, 0)           # godzina i minuta raportu kotła
+WEEKLY_TIME = (18, 0)           # podsumowanie tygodnia: niedziela od tej godziny
+WEEKLY_STATE = "report_weekly"
 PELLET_STATE = "report_pellet"
 BOILER_STATE = "report_boiler"
 REFILL_STATE = "pellet_refill_seen"
@@ -417,6 +419,95 @@ def run_boiler_report_once(database_path, send, *, now=None, daily=None):
         return {"status": "send_failed"}
     try:
         _save_value(SQLiteStore(path), BOILER_STATE, today, now)
+    except sqlite3.OperationalError:
+        return {"status": "sent_unsaved"}
+    return {"status": "sent"}
+
+
+# --- podsumowanie tygodnia ---------------------------------------------------------------
+
+def weekly_totals(days):
+    """Sumy z listy wierszy ``(metryki, wiersz_peletu)`` pełnych dób; dni bez danych są pomijane."""
+    metrics = [m for m, _ in days if m is not None]
+    used = [_vs_model(row) for _, row in days]
+    kg = [u for u, _, _ in used if u is not None]
+    modeled = [(u, m) for u, m, _ in used if u is not None and m is not None]
+    temps = [_num(row.get("t_mean")) for _, row in days if row]
+    temps = [t for t in temps if t is not None]
+    flue = [m["flue_max"] for m in metrics if m["flue_max"] is not None]
+    below = [m["ret_below_min"] for m in metrics if m["ret_below_min"] is not None]
+    return {
+        "days_kg": len(kg), "kg": sum(kg) if kg else None,
+        "model_diff": sum(u - m for u, m in modeled) if modeled else None, "model_days": len(modeled),
+        "t_mean": sum(temps) / len(temps) if temps else None,
+        "days_boiler": len(metrics),
+        "ignitions": sum(m["ignitions"] for m in metrics) if metrics else None,
+        "flue_max": max(flue) if flue else None,
+        "ret_below_min": sum(below) / len(below) if below else None,
+    }
+
+
+def build_weekly_report(*, now, totals, alarms, summary, first_day, last_day):
+    lines = [f"🗓️ **Tydzień {first_day} – {last_day}** ({_stamp(now)})"]
+    if totals["kg"] is not None:
+        text = f"🪵 Pelet: {pl(totals['kg'], 0)} kg w {totals['days_kg']} dobach (śr. {pl(totals['kg'] / totals['days_kg'])} kg/dobę)"
+        if totals["t_mean"] is not None:
+            text += f", temperatura śr. {pl(totals['t_mean'])} °C"
+        lines.append(text)
+        if totals["model_diff"] is not None:
+            lines.append(f"Względem modelu: {signed(totals['model_diff'], 0)} kg w {totals['model_days']} dobach")
+    else:
+        lines.append(f"🪵 Pelet: {NO_DATA}")
+    if totals["ignitions"] is not None:
+        text = f"🔁 Rozpaleń: {totals['ignitions']} (śr. {pl(totals['ignitions'] / totals['days_boiler'])} na dobę)"
+        if totals["flue_max"] is not None:
+            text += f" · spaliny maks. {pl(totals['flue_max'], 0)} °C"
+        if totals["ret_below_min"] is not None:
+            text += f" · powrót poniżej {regime.RETURN_PROTECTION_C:.0f} °C śr. {pl(totals['ret_below_min'], 0)} min/dobę"
+        lines.append(text)
+    else:
+        lines.append(f"🔁 Kocioł: {NO_DATA}")
+    lines.append(alarms)
+    lines.append(hopper_text(summary, now))
+    lines.append(forecast_text(summary))
+    return "\n".join(lines)
+
+
+def run_weekly_once(database_path, send, *, now=None, daily=None, summary=None):
+    """Podsumowanie ostatnich 7 pełnych dób, raz w tygodniu (niedziela od ``WEEKLY_TIME``).
+
+    Zwraca ``{"status": ...}``: ``not_yet``, ``already_sent``, ``no_database``, ``sent``,
+    ``sent_unsaved`` albo ``send_failed``.
+    """
+    now = int(now if now is not None else time.time())
+    local = datetime.fromtimestamp(now, _zone())
+    if local.weekday() != 6 or (local.hour, local.minute) < WEEKLY_TIME:
+        return {"status": "not_yet"}
+    path = Path(str(database_path)).expanduser()
+    if not path.is_file():
+        return {"status": "no_database"}
+    today = local.date().isoformat()
+    if _read_state(path, WEEKLY_STATE) == today:
+        return {"status": "already_sent"}
+    daily_data = _safe(daily, "dobowe zużycie")
+    days = []
+    for back in range(7, 0, -1):
+        key, begin, end = day_bounds(now, back)
+        try:
+            metrics = day_metrics(regime.load_rows(path, begin, end))
+        except (FileNotFoundError, sqlite3.Error):
+            metrics = None
+        days.append((metrics, _day_row(daily_data, key)))
+    first, week_start, _ = day_bounds(now, 7)
+    last, _, week_end = day_bounds(now, 1)
+    text = build_weekly_report(
+        now=now, totals=weekly_totals(days), alarms=alarms_line(path, week_start, week_end),
+        summary=_safe(summary, "podsumowanie paliwa"),
+        first_day=_local_date(first).strftime("%d.%m"), last_day=_local_date(last).strftime("%d.%m"))
+    if not send(text):
+        return {"status": "send_failed"}
+    try:
+        _save_value(SQLiteStore(path), WEEKLY_STATE, today, now)
     except sqlite3.OperationalError:
         return {"status": "sent_unsaved"}
     return {"status": "sent"}

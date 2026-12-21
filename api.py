@@ -2165,6 +2165,7 @@ def _boiler_alerts_forever(webhook_url: str, pellet_copy_url: str = "") -> None:
         try:
             boiler_alerts.run_once(database, lambda text: boiler_alerts.send_webhook(webhook_url, text),
                                    refill_summary=lambda: _fuel_summary_for_intelligence({}),
+                                   freshness=lambda: evaluate_freshness(database, scope="fields"),
                                    send_refill=((lambda text: boiler_alerts.send_webhook(pellet_copy_url, text))
                                                 if pellet_copy_url else None))
         except Exception:
@@ -2205,6 +2206,20 @@ def _boiler_report_forever(webhook_url: str) -> None:
         time.sleep(REPORT_INTERVAL_SECONDS)
 
 
+def _weekly_report_forever(webhook_url: str) -> None:
+    """Podsumowanie tygodnia (niedziela od 18:00), raz w tygodniu; błąd nie zatrzymuje API."""
+    database = os.getenv("THERMOFLOW_DB_PATH", "/var/lib/thermoflow/thermoflow.sqlite3")
+    time.sleep(210)
+    while True:
+        try:
+            boiler_reports.run_weekly_once(
+                database, lambda text: boiler_alerts.send_webhook(webhook_url, text),
+                daily=_fuel_daily_for_boiler, summary=lambda: _fuel_summary_for_intelligence({}))
+        except Exception:
+            print(json.dumps({"component": "weekly-report", "status": "error"}), flush=True)
+        time.sleep(REPORT_INTERVAL_SECONDS)
+
+
 def _daily_briefing_forever(webhook_url: str) -> None:
     """Co kilka minut sprawdza, czy czas na poranny briefing (raz na dobę); błąd nie zatrzymuje API."""
     database = os.getenv("THERMOFLOW_DB_PATH", "/var/lib/thermoflow/thermoflow.sqlite3")
@@ -2236,6 +2251,7 @@ if __name__ == "__main__":
     _boiler_report_webhook = os.getenv("KOTLOWNIA_REPORT_WEBHOOK_URL", "").strip()
     if boiler_alerts.valid_webhook_url(_boiler_report_webhook):
         threading.Thread(target=_boiler_report_forever, args=(_boiler_report_webhook,), name="boiler-report", daemon=True).start()
+        threading.Thread(target=_weekly_report_forever, args=(_boiler_report_webhook,), name="weekly-report", daemon=True).start()
     threading.Thread(target=_sync_external_forever, name="external-archive-sync", daemon=True).start()
     try:
         _analytics_scheduler_thread = start_background_scheduler()

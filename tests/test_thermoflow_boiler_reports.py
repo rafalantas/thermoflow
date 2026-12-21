@@ -257,3 +257,63 @@ class RefillCopyTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WeeklyReportTests(Base):
+    SUNDAY = at(20, 18, 30)      # 20.12.2026 to niedziela
+
+    def setUp(self):
+        super().setUp()
+        with self.store.connection() as db:
+            for back in range(1, 8):
+                for minute in range(0, 120):
+                    ts = at(20, 0) - back * 86400 + (6 * 60 + minute) * 60
+                    telemetry(db, ts, (minute % 60) < 30, flue=140.0 + back, ret=58.0)
+            db.execute("INSERT INTO emodul_alarms VALUES('m',1,?,NULL,'alarm',4281,'','','{}',1,1)", (at(18, 12),))
+
+    @staticmethod
+    def daily():
+        return {"days": [{"day": f"2026-12-{d}", "kg_counter": 40.0, "model_kg": 38.0, "t_mean": 0.0}
+                         for d in range(13, 20)]}
+
+    def run_at(self, sink, now, **kw):
+        kw.setdefault("daily", self.daily)
+        kw.setdefault("summary", make_summary)
+        return reports.run_weekly_once(self.path, sink, now=now, **kw)
+
+    def test_only_on_sunday_from_the_time_and_once(self):
+        sink = Sink()
+        self.assertEqual(self.run_at(sink, at(19, 19))["status"], "not_yet")        # sobota
+        self.assertEqual(self.run_at(sink, at(20, 17, 59))["status"], "not_yet")
+        self.assertEqual(self.run_at(sink, self.SUNDAY)["status"], "sent")
+        self.assertEqual(self.run_at(sink, self.SUNDAY + 600)["status"], "already_sent")
+        self.assertEqual(len(sink.messages), 1)
+
+    def test_content(self):
+        sink = Sink()
+        self.run_at(sink, self.SUNDAY)
+        text = sink.messages[0]
+        self.assertIn("Tydzień 13.12 – 19.12", text)
+        self.assertIn("Pelet: 280 kg w 7 dobach (śr. 40,0 kg/dobę)", text)
+        self.assertIn("Względem modelu: +14 kg w 7 dobach", text)
+        self.assertIn("Rozpaleń:", text)
+        self.assertIn("spaliny maks. 147 °C", text)
+        self.assertIn("Alarmy sterownika: 1", text)
+        self.assertIn("Zasobnik: ok. 120 kg", text)
+        self.assertIn("Prognoza zużycia: 7 dni ok. 290 kg", text)
+
+    def test_failed_send_is_retried_next_week_only_after_success(self):
+        self.assertEqual(self.run_at(Sink(ok=False), self.SUNDAY)["status"], "send_failed")
+        self.assertEqual(self.run_at(Sink(), self.SUNDAY + 600)["status"], "sent")
+
+    def test_no_data_does_not_raise(self):
+        sink = Sink()
+        def broken():
+            raise RuntimeError("x")
+        result = self.run_at(sink, at(27, 18, 30), daily=broken, summary=broken)    # tydzień bez próbek
+        self.assertEqual(result["status"], "sent")
+        self.assertIn("brak danych", sink.messages[0])
+
+    def test_missing_database(self):
+        self.assertEqual(reports.run_weekly_once(Path(self.tmp.name) / "none.sqlite3", Sink(),
+                                                 now=self.SUNDAY)["status"], "no_database")
