@@ -247,3 +247,65 @@ class RefillReminderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FieldGapTests(unittest.TestCase):
+    """Znikające pole próbek pieca: jedna wiadomość o luce, jedna o powrocie, nic przy zwykłych źródłach."""
+
+    @staticmethod
+    def report(*fields, reason=None):
+        sources = [{"name": "emodul", "status": "stale", "age_seconds": 9999}]      # ten alert nie jest nasz
+        sources += [{"name": f"emodul_field:{f}", "label": None, "status": "stale", "age_seconds": 3600}
+                    for f in fields]
+        out = {"checked_at": NOW, "sources": sources}
+        if reason:
+            out["reason"] = reason
+        return out
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.store = SQLiteStore(Path(self.directory.name) / "t.sqlite3")
+        self.store.migrate()
+        self.db = self.store.path
+        alerts.run_once(self.db, Sink(), now=NOW - 60)
+
+    def run_with(self, report, sink, now=NOW):
+        return alerts.run_once(self.db, sink, now=now, freshness=lambda: report)
+
+    def test_gap_is_reported_once_and_recovery_once(self):
+        sink = Sink()
+        self.run_with(self.report("boiler_power_kw"), sink)
+        self.run_with(self.report("boiler_power_kw"), sink, NOW + 300)
+        self.assertEqual(len(sink.messages), 1)
+        self.assertIn("pole „moc kotła”", sink.messages[0])
+        self.assertIn("od 60 min", sink.messages[0])
+        self.run_with(self.report(), sink, NOW + 600)
+        self.assertEqual(len(sink.messages), 2)
+        self.assertIn("wróciło", sink.messages[1])
+        self.run_with(self.report(), sink, NOW + 900)
+        self.assertEqual(len(sink.messages), 2)
+
+    def test_ordinary_sources_are_left_to_the_backup_service(self):
+        sink = Sink()
+        self.run_with(self.report(), sink)
+        self.assertEqual(sink.messages, [])
+
+    def test_failed_send_is_retried(self):
+        failing, good = Sink(ok=False), Sink()
+        self.run_with(self.report("temperatures.co"), failing)
+        self.run_with(self.report("temperatures.co"), good, NOW + 300)
+        self.assertEqual(len(good.messages), 1)
+
+    def test_unreadable_database_does_not_clear_or_spam(self):
+        sink = Sink()
+        self.run_with(self.report("boiler_power_kw"), sink)
+        self.run_with(self.report(reason="database_unreadable"), sink, NOW + 300)
+        self.run_with(self.report("boiler_power_kw"), sink, NOW + 600)
+        self.assertEqual(len(sink.messages), 1)
+
+    def test_freshness_error_does_not_break_other_alerts(self):
+        def boom():
+            raise RuntimeError("x")
+        result = alerts.run_once(self.db, Sink(), now=NOW, freshness=boom)
+        self.assertEqual(result["status"], "ok")
