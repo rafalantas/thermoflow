@@ -1524,6 +1524,12 @@ def _positive_float_env(name):
     return value if value > 0 else None
 
 
+def _kwh_per_kg():
+    """Kaloryczność peletu dla tabeli efektywności: ``FUEL_KWH_PER_KG`` (nadpisanie), a gdy pusta,
+    ta sama ``PELLET_KWH_PER_KG``, której używa silnik zużycia; ``None`` zostawia domyślne 4,8."""
+    return _positive_float_env("FUEL_KWH_PER_KG") or _positive_float_env("PELLET_KWH_PER_KG")
+
+
 def _api_error_status(error: Exception) -> int:
     """Map API failures to stable HTTP status codes without changing payload shape."""
     if isinstance(error, ValueError):
@@ -1630,7 +1636,7 @@ class Handler(BaseHTTPRequestHandler):
             token=os.getenv("FUEL_API_TOKEN", ""),
             fuel_daily=_fuel_daily_for_boiler,
             price_per_ton=_positive_float_env("FUEL_PRICE_PLN_PER_TON"),
-            kwh_per_kg=_positive_float_env("FUEL_KWH_PER_KG"))
+            kwh_per_kg=_kwh_per_kg())
         if result is None:
             return False
         self._send_json(*result)
