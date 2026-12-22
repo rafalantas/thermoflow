@@ -86,6 +86,16 @@
       $('boilerEfficiency').innerHTML='<table class="boiler-table"><thead><tr><th>Tydzień</th><th>kg</th><th>kg/dobę</th><th>Stopniodni</th><th>kg/stopniodzień (łącznie)</th><th>vs model</th><th>kWh</th>'+(withCost?'<th>Koszt</th>':'')+'</tr></thead><tbody>'+rows+'</tbody></table>';
     }catch(error){$('boilerEfficiencyMeta').textContent='Nie udało się pobrać zużycia paliwa.';}
   }
+  async function loadFlue(){
+    try{
+      const r=await getJson('/api/thermoflow/v1/boiler/flue?weeks=8');
+      const blocks=r.blocks||[];
+      $('boilerFlueMeta').textContent='Mediana temperatury spalin przy płomieniu, bloki po 7 dób od najnowszego. Norma producenta (Defro GAMMA 40 kW): '+num(r.spec.min_c,0)+' °C przy mocy minimalnej, '+num(r.spec.nominal_c,0)+' °C przy nominalnej. To wartość odniesienia, nie próg alarmowy. Moc z eModula jest zaniżona ok. 1,6 raza: „minimalna” to poniżej 10 kW, „nominalna” to 25 kW i więcej.';
+      const cell=band=>band&&band.median_c!=null?num(band.median_c,0)+(band.delta_c==null?'':' <small>('+(band.delta_c>=0?'+':'−')+num(Math.abs(band.delta_c),0)+')</small>'):'—';
+      const rows=blocks.map(b=>'<tr><th scope="row">'+esc(when(b.from))+' – '+esc(when(b.to))+'</th><td>'+cell(b.bands.min)+'</td><td>'+cell(b.bands.mid)+'</td><td>'+cell(b.bands.nominal)+'</td></tr>').join('');
+      $('boilerFlue').innerHTML='<table class="boiler-table"><thead><tr><th>Tydzień</th><th>Moc minimalna °C</th><th>Moc średnia °C</th><th>Moc nominalna °C</th></tr></thead><tbody>'+rows+'</tbody></table>';
+    }catch(error){$('boilerFlueMeta').textContent='Nie udało się pobrać spalin.';}
+  }
   const CURVE_VERDICT={'podnieść':'bad','obniżyć':'bad','bez zmiany':'good','za mało danych':'muted'};
   async function loadCurve(){
     try{
@@ -102,7 +112,7 @@
     if(loading)return;loading=true;setStatus('ŁADOWANIE','warn');$('boilerRefresh').disabled=true;
     try{
       [regime,changes]=await Promise.all([getJson('/api/thermoflow/v1/boiler/regime?days=14'),getJson('/api/thermoflow/v1/boiler/changes?days=60').then(r=>r.changes||[])]);
-      renderSummary();renderDays();renderChanges();loadedOnce=true;loadCurve();loadEfficiency();
+      renderSummary();renderDays();renderChanges();loadedOnce=true;loadCurve();loadEfficiency();loadFlue();
       setStatus('AKTUALNE','good');
       $('boilerUpdated').textContent='Odczyt: '+new Date().toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})+' · '+(regime.days||[]).length+' dób w tabeli';
     }catch(error){failure(error);}

@@ -36,6 +36,9 @@ ALARM_TYPES = {"alarm": "Alarm", "warning": "Ostrzeżenie", "notification": "Pow
 ALERTING_NOTIFICATIONS = {4281}
 REFILL_WARN_DAYS = 1.5         # przypomnienie o dosypce, gdy do rezerwy zostaje tyle dób lub mniej
 REFILL_QUIET_FROM, REFILL_QUIET_TO = 22, 7   # w nocy przypomnienie czeka do rana (alarmy idą od razu)
+MAINTENANCE_PREFIX = "Konserwacja"           # parametr wpisu w rejestrze zmian, np. „Konserwacja: czyszczenie ekonomizerów”
+MAINTENANCE_DAYS = 30                        # producent zaleca czyszczenie elementów mechanizmu raz w miesiącu
+MAINTENANCE_REPEAT_DAYS = 7                  # przypomnienie powtarzamy co tyle dni, aż pojawi się nowy wpis
 
 
 def valid_webhook_url(url):
@@ -138,6 +141,46 @@ def refill_event(summary, notified, now):
     return {"level": level, "ts": refill_ts, "text": text}
 
 
+def last_maintenance(db):
+    """Czas ostatniego aktywnego wpisu „Konserwacja…” z rejestru zmian albo ``None``."""
+    try:
+        row = db.execute(
+            "SELECT MAX(changed_at) FROM boiler_setting_changes "
+            "WHERE cancelled_at IS NULL AND parameter LIKE ?", (MAINTENANCE_PREFIX + "%",)).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return int(row[0]) if row and row[0] else None
+
+
+def maintenance_event(last_ts, notified, now):
+    """Przypomnienie o miesięcznym czyszczeniu elementów mechanizmu (ekonomizerów) albo ``None``.
+
+    Bez wpisu w rejestrze wysyłamy jedną wiadomość z prośbą o wpis. Po wpisie przypominamy, gdy minie
+    ``MAINTENANCE_DAYS`` dób, i powtarzamy co ``MAINTENANCE_REPEAT_DAYS`` dób, aż pojawi się nowy
+    wpis. W nocy przypomnienie czeka do rana i nie jest wtedy zapisywane jako wysłane.
+    """
+    hour = datetime.fromtimestamp(now, _zone()).hour
+    if hour >= REFILL_QUIET_FROM or hour < REFILL_QUIET_TO:
+        return None
+    notified = notified if isinstance(notified, dict) else {}
+    seen = notified.get("entry")
+    if last_ts is None:
+        if "sent_at" in notified and seen is None:
+            return None
+        text = ("Konserwacja: w rejestrze zmian nie ma wpisu o czyszczeniu elementów mechanizmu "
+                "(ekonomizerów). Producent zaleca raz w miesiącu. Po zabiegu dopisz wpis "
+                f"„{MAINTENANCE_PREFIX}: czyszczenie ekonomizerów”, to ustawi odliczanie.")
+        return {"entry": None, "text": text}
+    days = (now - last_ts) / 86400
+    if days < MAINTENANCE_DAYS:
+        return None
+    if seen == last_ts and now - int(notified.get("sent_at") or 0) < MAINTENANCE_REPEAT_DAYS * 86400:
+        return None
+    text = (f"Konserwacja: od czyszczenia elementów mechanizmu ({_local(last_ts)[:5]}) minęło "
+            f"{int(days)} dni. Producent zaleca raz w miesiącu; po zabiegu dopisz wpis w rejestrze zmian.")
+    return {"entry": last_ts, "text": text}
+
+
 def _age_text(seconds):
     minutes = int(seconds // 60)
     return f"{minutes} min" if minutes < 120 else f"{_pl(minutes / 60)} h"
@@ -209,7 +252,8 @@ def cycle_events(database_path, now):
     return events
 
 
-def run_once(database_path, send, *, now=None, refill_summary=None, send_refill=None, freshness=None):
+def run_once(database_path, send, *, now=None, refill_summary=None, send_refill=None, freshness=None,
+             maintenance=False):
     """Jeden przebieg. ``send(text) -> bool``. Zwraca słownik z wynikiem (do logów i testów).
 
     ``alarm_cursor`` to stały punkt odniesienia z pierwszego uruchomienia; powtórek pilnuje słownik
@@ -218,6 +262,7 @@ def run_once(database_path, send, *, now=None, refill_summary=None, send_refill=
     przypomnienia o dosypce; jej błąd nie przerywa alertów o piecu. ``send_refill`` (opcjonalne) dostaje
     kopię przypomnienia o dosypce (kanał pelletu); jej błąd ani wynik nie wpływają na stan.
     ``freshness`` (opcjonalne) zwraca raport świeżości danych do alertu o brakach danych.
+    ``maintenance=True`` włącza przypomnienie o miesięcznym czyszczeniu (wpisy „Konserwacja…”).
     """
     now = int(now if now is not None else time.time())
     path = Path(str(database_path)).expanduser()
@@ -236,6 +281,8 @@ def run_once(database_path, send, *, now=None, refill_summary=None, send_refill=
         cursor = int(state.get("alarm_cursor") or now)
         refill_notified = state.get("refill_notified") if isinstance(state.get("refill_notified"), dict) else None
         fresh_notified = state.get("freshness_notified") if isinstance(state.get("freshness_notified"), dict) else {}
+        maintenance_notified = state.get("maintenance_notified") if isinstance(state.get("maintenance_notified"), dict) else {}
+        service_at = last_maintenance(db) if maintenance else None
         sent_before = state.get("sent") if isinstance(state.get("sent"), dict) else {}
         events = alarm_events(db, cursor, now) + cycle_events(path, now)
     finally:
@@ -261,6 +308,12 @@ def run_once(database_path, send, *, now=None, refill_summary=None, send_refill=
                     send_refill(event["text"])
                 except Exception:
                     log.exception("Nie udało się skopiować przypomnienia o dosypce")
+    maintenance_sent = 0
+    if maintenance:
+        event = maintenance_event(service_at, maintenance_notified, now)
+        if event and send(event["text"]):
+            maintenance_notified = {"entry": event["entry"], "sent_at": now}
+            maintenance_sent = 1
     fresh_sent = 0
     if freshness is not None:
         try:
@@ -278,7 +331,8 @@ def run_once(database_path, send, *, now=None, refill_summary=None, send_refill=
         fresh_notified = fresh_after
     try:
         _save_state(store, {"alarm_cursor": cursor, "sent": keep, "refill_notified": refill_notified,
-                            "freshness_notified": fresh_notified}, now)
+                            "freshness_notified": fresh_notified,
+                            "maintenance_notified": maintenance_notified}, now)
     except sqlite3.OperationalError:
-        return {"status": "schema_missing", "sent": len(sent_now) + refill_sent + fresh_sent}
-    return {"status": "ok", "sent": len(sent_now) + refill_sent + fresh_sent, "pending": len(pending) - len(sent_now)}
+        return {"status": "schema_missing", "sent": len(sent_now) + refill_sent + fresh_sent + maintenance_sent}
+    return {"status": "ok", "sent": len(sent_now) + refill_sent + fresh_sent + maintenance_sent, "pending": len(pending) - len(sent_now)}

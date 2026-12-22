@@ -298,6 +298,8 @@ class WeeklyReportTests(Base):
         self.assertIn("Względem modelu: +14 kg w 7 dobach", text)
         self.assertIn("Rozpaleń:", text)
         self.assertIn("spaliny maks. 147 °C", text)
+        self.assertIn("Spaliny, mediana: przy minimalnej", text)
+        self.assertIn("(norma 85,", text)
         self.assertIn("Alarmy sterownika: 1", text)
         self.assertIn("Zasobnik: ok. 120 kg", text)
         self.assertIn("Prognoza zużycia: 7 dni ok. 290 kg", text)
