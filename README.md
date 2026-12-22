@@ -220,6 +220,10 @@ Porównanie przed/po (`compare`) uwzględnia też metryki domu ze stref Fibaro (
 
 **Zużycie peletu przy tej samej pogodzie** (`thermoflow_efficiency.py`, `GET /api/thermoflow/v1/boiler/efficiency?weeks=8`): bloki po 7 dób z licznika podajnika, `kg/stopniodzień` i odchylenie od modelu domu. To najuczciwszy wskaźnik skutku strojenia: spadek kg/stopniodzień przy podobnej pogodzie oznacza mniejsze zużycie. Nie jest to sprawność kotła, bo instalacja nie mierzy ciepła oddanego do domu. Bloki z mniej niż 5 dobami danych albo poniżej 20 stopniodni (lato) nie są oceniane.
 
+**Spaliny względem normy producenta** (`thermoflow_flue.py`, `GET /api/thermoflow/v1/boiler/flue?weeks=8`, sekcja w zakładce Praca kotła): mediana temperatury spalin przy płomieniu w blokach po 7 dób, w przedziałach mocy z eModula (poniżej 10 kW = moc minimalna, 10–25 kW średnia, 25 kW i więcej = nominalna; moc z eModula jest zaniżona ok. 1,6 raza). Obok norma z instrukcji Defro GAMMA 40 kW (tabela 3): 85 °C przy mocy minimalnej, 129 °C przy nominalnej. To wartość odniesienia, nie próg alarmowy; służy do oceny zmiany w czasie, np. po czyszczeniu. Mediana jest podawana od 20 próbek w przedziale. Ta sama linia trafia do niedzielnego podsumowania tygodnia.
+
+**Konserwacja i przypomnienie na Discordzie** (`ALERT_WEBHOOK_URL`): producent zaleca raz w miesiącu czyścić elementy automatycznego mechanizmu czyszczenia wymiennika (ekonomizery). Po zabiegu dopisz wpis w rejestrze zmian, którego parametr zaczyna się od „Konserwacja”, np. `docker exec thermoflow-dashboard-api python -m thermoflow_boiler_changes add "Konserwacja: czyszczenie ekonomizerów" --at "2026-12-23 10:00" --note "wygaszenie 8:00, rozpalenie 13:00"`. Po 30 dobach od ostatniego takiego wpisu API wysyła przypomnienie i powtarza je co 7 dób, aż pojawi się nowy wpis. Gdy wpisu nie ma wcale, wysyła jedną prośbę o wpis. W nocy (22:00–7:00) przypomnienie czeka do rana. Przy takim wpisie działa też przycisk „Porównaj przed i po”.
+
 Przeglądarka nie dostaje tokena, więc zapis robi administrator: curl z tokenem albo CLI w kontenerze API (nigdy nie tworzy bazy):
 
 ```bash

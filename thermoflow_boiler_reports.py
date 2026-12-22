@@ -17,6 +17,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import thermoflow_boiler_regime as regime
+import thermoflow_flue as flue
 from thermoflow_boiler_alerts import KNOWN_NOTIFICATIONS
 from thermoflow_store import SQLiteStore
 
@@ -447,7 +448,7 @@ def weekly_totals(days):
     }
 
 
-def build_weekly_report(*, now, totals, alarms, summary, first_day, last_day):
+def build_weekly_report(*, now, totals, alarms, summary, first_day, last_day, flue_text=None):
     lines = [f"🗓️ **Tydzień {first_day} – {last_day}** ({_stamp(now)})"]
     if totals["kg"] is not None:
         text = f"🪵 Pelet: {pl(totals['kg'], 0)} kg w {totals['days_kg']} dobach (śr. {pl(totals['kg'] / totals['days_kg'])} kg/dobę)"
@@ -467,6 +468,8 @@ def build_weekly_report(*, now, totals, alarms, summary, first_day, last_day):
         lines.append(text)
     else:
         lines.append(f"🔁 Kocioł: {NO_DATA}")
+    if flue_text:
+        lines.append(flue_text)
     lines.append(alarms)
     lines.append(hopper_text(summary, now))
     lines.append(forecast_text(summary))
@@ -503,6 +506,7 @@ def run_weekly_once(database_path, send, *, now=None, daily=None, summary=None):
     text = build_weekly_report(
         now=now, totals=weekly_totals(days), alarms=alarms_line(path, week_start, week_end),
         summary=_safe(summary, "podsumowanie paliwa"),
+        flue_text=flue.summary_line(flue.bands(path, week_start, week_end)),
         first_day=_local_date(first).strftime("%d.%m"), last_day=_local_date(last).strftime("%d.%m"))
     if not send(text):
         return {"status": "send_failed"}

@@ -2165,7 +2165,7 @@ def _boiler_alerts_forever(webhook_url: str, pellet_copy_url: str = "") -> None:
         try:
             boiler_alerts.run_once(database, lambda text: boiler_alerts.send_webhook(webhook_url, text),
                                    refill_summary=lambda: _fuel_summary_for_intelligence({}),
-                                   freshness=lambda: evaluate_freshness(database, scope="fields"),
+                                   freshness=lambda: evaluate_freshness(database, scope="fields"), maintenance=True,
                                    send_refill=((lambda text: boiler_alerts.send_webhook(pellet_copy_url, text))
                                                 if pellet_copy_url else None))
         except Exception:

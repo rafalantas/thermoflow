@@ -16,6 +16,7 @@ from pathlib import Path
 import thermoflow_boiler_changes as changes
 import thermoflow_curve_advisor as curve
 import thermoflow_efficiency as efficiency
+import thermoflow_flue as flue
 from thermoflow_store import SQLiteStore
 
 PREFIX = "/api/thermoflow/v1/boiler/"
@@ -82,6 +83,8 @@ def handle(method, path, query, headers, body, *, database_path, token, now=None
                 payload.get("days"), payload.get("model"), weeks=weeks,
                 today=datetime.fromtimestamp(now, changes._zone()).date(),
                 price_per_ton=price_per_ton, kwh_per_kg=kwh_per_kg)
+        if method == "GET" and route == "flue":
+            return 200, flue.weekly(database_path, weeks=_int(_first(query, "weeks"), 8, 1, 26), now=now)
         if method == "GET" and route == "curve":
             return 200, curve.advise(database_path, days=_int(_first(query, "days"), 30, 3, 120), now=now)
         if method == "GET" and route == "compare":

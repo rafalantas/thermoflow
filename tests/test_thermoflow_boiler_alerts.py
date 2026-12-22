@@ -309,3 +309,70 @@ class FieldGapTests(unittest.TestCase):
             raise RuntimeError("x")
         result = alerts.run_once(self.db, Sink(), now=NOW, freshness=boom)
         self.assertEqual(result["status"], "ok")
+
+
+class MaintenanceReminderTests(unittest.TestCase):
+    """Miesięczne czyszczenie: jedna prośba o wpis, potem przypomnienie po 30 dniach i co 7 dni."""
+    MORNING = NOW                    # 09:00 czasu lokalnego
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.store = SQLiteStore(Path(self.directory.name) / "t.sqlite3")
+        self.store.migrate()
+        self.db = self.store.path
+        alerts.run_once(self.db, Sink(), now=self.MORNING - 60)
+
+    def run_at(self, now, sink):
+        return alerts.run_once(self.db, sink, now=now, maintenance=True)
+
+    def add_entry(self, at, parameter="Konserwacja: czyszczenie ekonomizerów"):
+        import thermoflow_boiler_changes as changes
+        return changes.add_change(self.store, changed_at=at, parameter=parameter, now=at + 60)
+
+    def test_without_an_entry_it_asks_once(self):
+        sink = Sink()
+        self.run_at(self.MORNING, sink)
+        self.run_at(self.MORNING + 8 * 86400, sink)
+        self.assertEqual(len(sink.messages), 1)
+        self.assertIn("nie ma wpisu o czyszczeniu", sink.messages[0])
+        self.assertIn("Konserwacja: czyszczenie ekonomizerów", sink.messages[0])
+
+    def test_reminder_after_30_days_then_weekly_until_a_new_entry(self):
+        done = self.MORNING - 29 * 86400
+        self.add_entry(done)
+        sink = Sink()
+        self.run_at(self.MORNING, sink)
+        self.assertEqual(sink.messages, [])                       # dopiero 29 dni
+        self.run_at(self.MORNING + 2 * 86400, sink)
+        self.assertEqual(len(sink.messages), 1)
+        self.assertIn("minęło 31 dni", sink.messages[0])
+        self.run_at(self.MORNING + 3 * 86400, sink)
+        self.assertEqual(len(sink.messages), 1)                   # za wcześnie na powtórkę
+        self.run_at(self.MORNING + 9 * 86400, sink)
+        self.assertEqual(len(sink.messages), 2)
+        self.add_entry(self.MORNING + 9 * 86400)                  # nowy wpis zeruje odliczanie
+        self.run_at(self.MORNING + 12 * 86400, sink)
+        self.assertEqual(len(sink.messages), 2)
+
+    def test_night_waits_and_is_not_marked_as_sent(self):
+        self.add_entry(self.MORNING - 40 * 86400)
+        sink = Sink()
+        self.run_at(self.MORNING + 17 * 3600, sink)               # 02:00
+        self.assertEqual(sink.messages, [])
+        self.run_at(self.MORNING + 86400, sink)
+        self.assertEqual(len(sink.messages), 1)
+
+    def test_other_entries_and_cancelled_ones_do_not_count(self):
+        self.add_entry(self.MORNING - 5 * 86400, parameter="Pompa bypass kotła: bieg")
+        import thermoflow_boiler_changes as changes
+        cancelled = self.add_entry(self.MORNING - 2 * 86400)
+        changes.cancel_change(self.store, cancelled, now=self.MORNING)
+        sink = Sink()
+        self.run_at(self.MORNING, sink)
+        self.assertIn("nie ma wpisu", sink.messages[0])
+
+    def test_off_by_default(self):
+        sink = Sink()
+        alerts.run_once(self.db, sink, now=self.MORNING)
+        self.assertEqual(sink.messages, [])
