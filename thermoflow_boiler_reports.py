@@ -372,11 +372,36 @@ def yesterday_line(metrics, pellet_row):
     return "📈 Wczoraj (cała doba): " + ", ".join(parts) if parts else None
 
 
+def estimate_today_kg(now, metrics, yesterday_metrics, yesterday_row):
+    """Szacunek zużycia peletu od północy: wczorajszy licznik skalowany średnią mocą i czasem doby.
+
+    ``kg ≈ wczoraj_kg · (moc_śr_dziś / moc_śr_wczoraj) · (godziny_od_północy / 24)``. Zwraca ``None``
+    bez kompletu danych albo gdy minęło mniej niż 3 h doby (za mało na sensowny szacunek).
+    """
+    used = _num((yesterday_row or {}).get("kg_counter"))
+    today_power = _num((metrics or {}).get("power_avg"))
+    yesterday_power = _num((yesterday_metrics or {}).get("power_avg"))
+    if not used or used <= 0 or not today_power or not yesterday_power or yesterday_power <= 0:
+        return None
+    local = datetime.fromtimestamp(now, _zone())
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    hours = (local - midnight).total_seconds() / 3600.0
+    if hours < 3:
+        return None
+    return used * (today_power / yesterday_power) * (hours / 24.0)
+
+
 def build_boiler_report(*, now, metrics, alarms, pellet_row, yesterday_metrics, yesterday_row):
     local = datetime.fromtimestamp(now, _zone())
     lines = [f"📋 **Raport kotłowni, {_stamp(now)}** (od 0:00 do {local.strftime('%H:%M')})"]
     lines += boiler_lines(metrics)
-    lines.append(usage_text(pellet_row, "🪵 Pelet dotąd", "temperatura śr."))
+    estimate = None
+    if _vs_model(pellet_row)[0] is None:     # silnik paliwa liczy tylko zamknięte doby
+        estimate = estimate_today_kg(now, metrics, yesterday_metrics, yesterday_row)
+    if estimate is not None:
+        lines.append(f"🪵 Pelet dotąd: ok. {pl(estimate)} kg (szacunek z mocy kotła na tle wczoraj; licznik podsumuje dobę po północy)")
+    else:
+        lines.append(usage_text(pellet_row, "🪵 Pelet dotąd", "temperatura śr."))
     lines.append(alarms)
     lines += warning_lines(metrics)
     previous = yesterday_line(yesterday_metrics, yesterday_row)

@@ -196,6 +196,31 @@ class BoilerReportTests(Base):
         self.assertIn("pelet 41,7 kg", text)
         self.assertNotIn("30.2", text)
 
+    def test_today_pellet_is_estimated_when_engine_has_only_closed_days(self):
+        closed = {"days": [DAILY["days"][0]]}        # jak w produkcji: wiersza z dzisiejszą datą jeszcze nie ma
+        sink = Sink()
+        self.run_at(sink, at(20, 20, 5), daily=lambda: closed)
+        text = sink.messages[0]
+        self.assertIn("Pelet dotąd: ok. ", text)
+        self.assertIn("szacunek", text)
+        self.assertNotIn("Pelet dotąd: brak danych", text)
+
+    def test_estimate_scales_yesterday_by_power_and_time(self):
+        now = at(20, 12, 0)                              # 12 h doby
+        same = {"power_avg": 7.0}
+        value = reports.estimate_today_kg(now, same, same, {"kg_counter": 48.0})
+        self.assertAlmostEqual(value, 24.0)
+        value = reports.estimate_today_kg(now, {"power_avg": 14.0}, same, {"kg_counter": 48.0})
+        self.assertAlmostEqual(value, 48.0)
+
+    def test_estimate_is_none_without_data_or_too_early(self):
+        ok = {"power_avg": 7.0}
+        self.assertIsNone(reports.estimate_today_kg(at(20, 12), None, ok, {"kg_counter": 48.0}))
+        self.assertIsNone(reports.estimate_today_kg(at(20, 12), ok, None, {"kg_counter": 48.0}))
+        self.assertIsNone(reports.estimate_today_kg(at(20, 12), ok, ok, None))
+        self.assertIsNone(reports.estimate_today_kg(at(20, 12), ok, {"power_avg": 0}, {"kg_counter": 48.0}))
+        self.assertIsNone(reports.estimate_today_kg(at(20, 2, 30), ok, ok, {"kg_counter": 48.0}))
+
     def test_no_telemetry_gives_no_data_without_exception(self):
         with self.store.connection() as db:
             db.execute("DELETE FROM telemetry_samples")
